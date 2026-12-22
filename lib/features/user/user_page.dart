@@ -251,8 +251,8 @@ class _UserPageState extends State<UserPage>
 
   void _showThemeDialog() {
     final current = AppTheme.currentTheme;
-    final options = ['跟随系统', '日间模式', '夜间模式'];
-    final icons = [Icons.brightness_auto, Icons.light_mode, Icons.dark_mode];
+    final options = ['跟随系统', '日间模式', '夜间模式', '液态玻璃'];
+    final icons = [Icons.brightness_auto, Icons.light_mode, Icons.dark_mode, Icons.lens_blur];
 
     showDialog(
       context: context,
@@ -260,7 +260,7 @@ class _UserPageState extends State<UserPage>
         title: const Text('主题模式'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
-          children: List.generate(3, (i) {
+          children: List.generate(4, (i) {
             return RadioListTile<int>(
               title: Row(children: [
                 Icon(icons[i], size: 20),
@@ -507,6 +507,8 @@ class _UserPageState extends State<UserPage>
         return '日间模式';
       case ThemeModeOption.dark:
         return '夜间模式';
+      case ThemeModeOption.liquidGlass:
+        return '液态玻璃';
       default:
         return '跟随系统';
     }
@@ -516,6 +518,7 @@ class _UserPageState extends State<UserPage>
     switch (AppTheme.currentTheme) {
       case ThemeModeOption.light: return Icons.light_mode;
       case ThemeModeOption.dark:  return Icons.dark_mode;
+      case ThemeModeOption.liquidGlass: return Icons.lens_blur;
       default:                    return Icons.brightness_auto;
     }
   }

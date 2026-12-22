@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:dynamic_color/dynamic_color.dart';
 import 'core/theme/app_theme.dart';
+import 'core/theme/liquid_glass.dart';
 import 'core/backend/backend_service.dart';
 import 'core/utils/route_observer.dart';
 import 'features/home/home_page.dart';
@@ -47,7 +48,8 @@ class _ScpAppState extends State<ScpApp> with WidgetsBindingObserver {
 
   @override
   void didChangePlatformBrightness() {
-    if (AppTheme.currentTheme == ThemeModeOption.system) {
+    if (AppTheme.currentTheme == ThemeModeOption.system ||
+        AppTheme.currentTheme == ThemeModeOption.liquidGlass) {
       setState(() => _themeTick++);
     }
   }
@@ -100,31 +102,60 @@ class _ThemeApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final glass = AppTheme.isLiquidGlass;
     return MaterialApp(
       title: 'SCP基金会',
       debugShowCheckedModeBanner: false,
       navigatorObservers: [RouteObservers.observer],
-      theme: _buildTheme(lightScheme, Brightness.light),
-      darkTheme: _buildTheme(darkScheme, Brightness.dark),
+      theme: _buildTheme(lightScheme, Brightness.light, glass),
+      darkTheme: _buildTheme(darkScheme, Brightness.dark, glass),
       themeMode: _resolveThemeMode(),
+      // 液态玻璃背景放在 Navigator 之上，所有 push 出来的页面都能透出同一张背景。
+      builder: (context, child) {
+        if (!AppTheme.isLiquidGlass) return child ?? const SizedBox.shrink();
+        return QyinGlassBackdrop(child: child ?? const SizedBox.shrink());
+      },
       themeAnimationDuration: const Duration(milliseconds: 500),
       themeAnimationCurve: Curves.easeInOut,
-      home: Scaffold(
-        body: IndexedStack(index: currentIndex, children: pages),
-        bottomNavigationBar: BottomNavigationBar(
-          currentIndex: currentIndex,
-          onTap: onTabChange,
-          items: const [
-            BottomNavigationBarItem(icon: Icon(Icons.home_outlined), activeIcon: Icon(Icons.home), label: '首页'),
-            BottomNavigationBarItem(icon: Icon(Icons.bookmark_border), activeIcon: Icon(Icons.bookmark), label: '待读'),
-            BottomNavigationBarItem(icon: Icon(Icons.person_outline), activeIcon: Icon(Icons.person), label: '我的'),
-          ],
-        ),
+      home: glass ? _buildGlassHome() : _buildHome(),
+    );
+  }
+
+  /// 默认主题的首页壳。
+  Widget _buildHome() {
+    return Scaffold(
+      body: IndexedStack(index: currentIndex, children: pages),
+      bottomNavigationBar: BottomNavigationBar(
+        currentIndex: currentIndex,
+        onTap: onTabChange,
+        items: const [
+          BottomNavigationBarItem(icon: Icon(Icons.home_outlined), activeIcon: Icon(Icons.home), label: '首页'),
+          BottomNavigationBarItem(icon: Icon(Icons.bookmark_border), activeIcon: Icon(Icons.bookmark), label: '待读'),
+          BottomNavigationBarItem(icon: Icon(Icons.person_outline), activeIcon: Icon(Icons.person), label: '我的'),
+        ],
+      ),
+    );
+  }
+
+  /// 液态玻璃主题的首页壳：柔光网格背景 + 玻璃底栏。
+  Widget _buildGlassHome() {
+    return Scaffold(
+      backgroundColor: Colors.transparent,
+      body: IndexedStack(index: currentIndex, children: pages),
+      bottomNavigationBar: QyinGlassNavBar(
+        currentIndex: currentIndex,
+        onTap: onTabChange,
+        items: const [
+          QyinGlassNavItem(icon: Icons.home_outlined, activeIcon: Icons.home, label: '首页'),
+          QyinGlassNavItem(icon: Icons.bookmark_border, activeIcon: Icons.bookmark, label: '待读'),
+          QyinGlassNavItem(icon: Icons.person_outline, activeIcon: Icons.person, label: '我的'),
+        ],
       ),
     );
   }
 
   ThemeMode _resolveThemeMode() {
+    if (AppTheme.currentTheme == ThemeModeOption.liquidGlass) return ThemeMode.system;
     switch (AppTheme.currentTheme) {
       case ThemeModeOption.light: return ThemeMode.light;
       case ThemeModeOption.dark: return ThemeMode.dark;
@@ -132,7 +163,8 @@ class _ThemeApp extends StatelessWidget {
     }
   }
 
-  ThemeData _buildTheme(ColorScheme cs, Brightness brightness) {
+  ThemeData _buildTheme(ColorScheme cs, Brightness brightness, bool glass) {
+    if (glass) return buildQyinGlassTheme(cs, brightness);
     return ThemeData(
       useMaterial3: true,
       colorScheme: cs,

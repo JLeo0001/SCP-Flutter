@@ -5,6 +5,7 @@ class ThemeModeOption {
   static const int system = 0; // 跟随系统
   static const int light = 1;  // 始终日间
   static const int dark = 2;   // 始终夜间
+  static const int liquidGlass = 3; // 液态玻璃（青音 Qyin Liquid Glass）
 }
 
 /// 主题变化通知回调
@@ -32,6 +33,9 @@ class AppTheme {
   }
 
   static void cycleTheme() {
-    setTheme((_currentTheme + 1) % 3);
+    setTheme((_currentTheme + 1) % 4);
   }
+
+  /// 当前是否为液态玻璃主题。
+  static bool get isLiquidGlass => _currentTheme == ThemeModeOption.liquidGlass;
 }

@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import '../../core/theme/app_theme.dart';
+import '../../core/theme/liquid_glass.dart';
 import 'home_page_content.dart';
 import '../search/search_page.dart';
 import '../direct/direct_page.dart';
@@ -18,27 +20,7 @@ class HomePage extends StatelessWidget {
             context,
             MaterialPageRoute(builder: (_) => const SearchPage()),
           ),
-          child: Container(
-            height: 38,
-            decoration: BoxDecoration(
-              color: cs.surfaceContainerHighest.withValues(alpha: 0.6),
-              borderRadius: BorderRadius.circular(24),
-            ),
-            padding: const EdgeInsets.symmetric(horizontal: 14),
-            child: Row(
-              children: [
-                Icon(Icons.search, size: 18, color: cs.onSurface.withValues(alpha: 0.5)),
-                const SizedBox(width: 8),
-                Text(
-                  '搜索SCP文章…',
-                  style: TextStyle(
-                    fontSize: 15,
-                    color: cs.onSurface.withValues(alpha: 0.4),
-                  ),
-                ),
-              ],
-            ),
-          ),
+          child: _searchField(cs),
         ),
         actions: [
           IconButton(
@@ -60,6 +42,41 @@ class HomePage extends StatelessWidget {
         ],
       ),
       body: const HomePageContent(),
+    );
+  }
+
+  /// 搜索框：液态玻璃主题下使用玻璃容器，其余主题保持原样。
+  Widget _searchField(ColorScheme cs) {
+    final content = Row(
+      children: [
+        Icon(Icons.search, size: 18, color: cs.onSurface.withValues(alpha: 0.5)),
+        const SizedBox(width: 8),
+        Text(
+          '搜索SCP文章…',
+          style: TextStyle(
+            fontSize: 15,
+            color: cs.onSurface.withValues(alpha: 0.4),
+          ),
+        ),
+      ],
+    );
+    if (!AppTheme.isLiquidGlass) {
+      return Container(
+        height: 38,
+        decoration: BoxDecoration(
+          color: cs.surfaceContainerHighest.withValues(alpha: 0.6),
+          borderRadius: BorderRadius.circular(24),
+        ),
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        child: content,
+      );
+    }
+    return QyinGlassSurface(
+      height: 38,
+      radius: 24,
+      blurSigma: 18,
+      padding: const EdgeInsets.symmetric(horizontal: 14),
+      child: content,
     );
   }
 }
