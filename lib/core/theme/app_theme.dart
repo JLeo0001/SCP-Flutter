@@ -5,7 +5,7 @@ class ThemeModeOption {
   static const int system = 0; // 跟随系统
   static const int light = 1;  // 始终日间
   static const int dark = 2;   // 始终夜间
-  static const int liquidGlass = 3; // 液态玻璃（青音 Qyin Liquid Glass）
+  static const int liquidGlass = 3; // 液态玻璃（设计参考 bilalgursen/liquid-glass）
 }
 
 /// 主题变化通知回调

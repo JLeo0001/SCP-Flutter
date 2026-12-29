@@ -113,7 +113,7 @@ class _ThemeApp extends StatelessWidget {
       // 液态玻璃背景放在 Navigator 之上，所有 push 出来的页面都能透出同一张背景。
       builder: (context, child) {
         if (!AppTheme.isLiquidGlass) return child ?? const SizedBox.shrink();
-        return QyinGlassBackdrop(child: child ?? const SizedBox.shrink());
+        return LiquidGlassBackdrop(child: child ?? const SizedBox.shrink());
       },
       themeAnimationDuration: const Duration(milliseconds: 500),
       themeAnimationCurve: Curves.easeInOut,
@@ -142,13 +142,13 @@ class _ThemeApp extends StatelessWidget {
     return Scaffold(
       backgroundColor: Colors.transparent,
       body: IndexedStack(index: currentIndex, children: pages),
-      bottomNavigationBar: QyinGlassNavBar(
+      bottomNavigationBar: GlassTabBar(
         currentIndex: currentIndex,
         onTap: onTabChange,
         items: const [
-          QyinGlassNavItem(icon: Icons.home_outlined, activeIcon: Icons.home, label: '首页'),
-          QyinGlassNavItem(icon: Icons.bookmark_border, activeIcon: Icons.bookmark, label: '待读'),
-          QyinGlassNavItem(icon: Icons.person_outline, activeIcon: Icons.person, label: '我的'),
+          GlassTabBarItem(icon: Icons.home_outlined, activeIcon: Icons.home, label: '首页'),
+          GlassTabBarItem(icon: Icons.bookmark_border, activeIcon: Icons.bookmark, label: '待读'),
+          GlassTabBarItem(icon: Icons.person_outline, activeIcon: Icons.person, label: '我的'),
         ],
       ),
     );
@@ -164,7 +164,7 @@ class _ThemeApp extends StatelessWidget {
   }
 
   ThemeData _buildTheme(ColorScheme cs, Brightness brightness, bool glass) {
-    if (glass) return buildQyinGlassTheme(cs, brightness);
+    if (glass) return buildLiquidGlassTheme(cs, brightness);
     return ThemeData(
       useMaterial3: true,
       colorScheme: cs,

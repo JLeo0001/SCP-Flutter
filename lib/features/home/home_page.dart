@@ -71,10 +71,12 @@ class HomePage extends StatelessWidget {
         child: content,
       );
     }
-    return QyinGlassSurface(
+    return GlassSurface(
+      style: GlassSurfaceStyle.hybrid,
       height: 38,
       radius: 24,
-      blurSigma: 18,
+      blur: 8,
+      tintAmount: 0.6,
       padding: const EdgeInsets.symmetric(horizontal: 14),
       child: content,
     );
