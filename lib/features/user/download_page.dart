@@ -100,7 +100,7 @@ class _DownloadPageState extends State<DownloadPage> {
   Future<void> _downloadOfflineDb() async {
     final confirm = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => AppGlassAlertDialog(
         title: const Text('下载离线数据库'),
         content: const Text(
           '将从 GitHub Releases 下载预构建的离线文档数据库。\n\n'
@@ -124,7 +124,7 @@ class _DownloadPageState extends State<DownloadPage> {
 
     final useProxy = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => AppGlassAlertDialog(
         title: const Text('下载线路选择'),
         content: const Text('直连较慢时可尝试代理加速'),
         actions: [
@@ -246,7 +246,7 @@ class _DownloadPageState extends State<DownloadPage> {
     final cs = Theme.of(context).colorScheme;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('文档缓存/离线数据库')),
+      appBar: AppGlassAppBar(title: const Text('文档缓存/离线数据库')),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
@@ -305,7 +305,7 @@ class _DownloadPageState extends State<DownloadPage> {
                   ),
                   if (_isDownloading)
                     Column(children: [
-                      LinearProgressIndicator(value: _downloadProgress),
+                      AppGlassLinearProgressIndicator(value: _downloadProgress),
                       const SizedBox(height: 8),
                       Text(_offlineMsg, style: const TextStyle(fontSize: 13)),
                     ])
@@ -350,7 +350,7 @@ class _DownloadPageState extends State<DownloadPage> {
                   style: TextStyle(fontSize: 13, color: Colors.grey, height: 1.4)),
               const SizedBox(height: 6),
               if (_loadingStats)
-                const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 1.5))
+                const SizedBox(width: 14, height: 14, child: AppGlassCircularProgressIndicator(strokeWidth: 1.5))
               else ...[
                 Text('当前: $_totalEntries 条目 / $_typeCount 分类',
                     style: TextStyle(fontSize: 12, color: Colors.grey.shade500)),
@@ -362,7 +362,7 @@ class _DownloadPageState extends State<DownloadPage> {
               FilledButton.icon(
                 onPressed: _syncing ? null : _syncCatalog,
                 icon: _syncing
-                    ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                    ? const SizedBox(width: 18, height: 18, child: AppGlassCircularProgressIndicator(strokeWidth: 2))
                     : const Icon(Icons.sync),
                 label: Text(_syncing ? '同步中...' : '手动更新目录'),
               ),

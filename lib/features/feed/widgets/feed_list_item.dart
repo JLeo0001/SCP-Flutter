@@ -13,7 +13,7 @@ class FeedListItem extends StatelessWidget {
   Widget build(BuildContext context) {
     return GlassCard(
       margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-      child: ListTile(
+      child: AppGlassListTile(
         title: Text(feed.title,
             maxLines: 2, overflow: TextOverflow.ellipsis),
         subtitle: feed.createdTime.isNotEmpty

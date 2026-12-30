@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../core/services/wikidot_client.dart';
 import '../../core/services/database_helper.dart';
 import '../category/widgets/scp_list_item.dart';
+import '../../core/theme/liquid_glass.dart';
 
 /// 标签详情页 — 从 Wikidot + 本地数据库获取关联页面
 class TagDetailPage extends StatefulWidget {
@@ -60,9 +61,9 @@ class _TagDetailPageState extends State<TagDetailPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text('标签: ${widget.tag}')),
+      appBar: AppGlassAppBar(title: Text('标签: ${widget.tag}')),
       body: _loading
-          ? const Center(child: CircularProgressIndicator())
+          ? const Center(child: AppGlassCircularProgressIndicator())
           : _scps.isEmpty
               ? const Center(child: Text('暂无内容'))
               : ListView.builder(

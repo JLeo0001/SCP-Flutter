@@ -79,9 +79,9 @@ class _InternationalPageState extends State<InternationalPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('SCP国际版')),
+      appBar: AppGlassAppBar(title: const Text('SCP国际版')),
       body: _loading
-          ? const Center(child: CircularProgressIndicator())
+          ? const Center(child: AppGlassCircularProgressIndicator())
           : _groups.isEmpty
               ? const Center(child: Text('暂无数据'))
               : ListView.builder(

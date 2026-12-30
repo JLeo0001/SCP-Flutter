@@ -59,7 +59,7 @@ class _FavoriteListPageState extends State<FavoriteListPage> {
     if (_items.isEmpty) return;
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => AppGlassAlertDialog(
         title: const Text('清空自由收藏'),
         content: Text('确定删除全部 ${_items.length} 条收藏？此操作不可撤销。'),
         actions: [
@@ -81,13 +81,13 @@ class _FavoriteListPageState extends State<FavoriteListPage> {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     return Scaffold(
-      appBar: AppBar(
+      appBar: AppGlassAppBar(
         title: _loading
             ? const Text('自由收藏')
             : Text(_items.isEmpty ? '自由收藏' : '自由收藏 ${_items.length}'),
         actions: [
           if (_items.isNotEmpty)
-            IconButton(
+            AppGlassIconButton(
               icon: const Icon(Icons.delete_sweep_outlined),
               tooltip: '清空',
               onPressed: _confirmClear,
@@ -95,7 +95,7 @@ class _FavoriteListPageState extends State<FavoriteListPage> {
         ],
       ),
       body: _loading
-          ? const Center(child: CircularProgressIndicator())
+          ? const Center(child: AppGlassCircularProgressIndicator())
           : _items.isEmpty
               ? Center(
                   child: Column(

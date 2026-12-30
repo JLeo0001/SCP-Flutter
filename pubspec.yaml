@@ -32,6 +32,8 @@ dependencies:
   file_picker: ^8.3.7
   # 动态取色 (Material You)
   dynamic_color: 1.6.9
+  # 液态玻璃组件（需 Flutter >= 3.41；设计参考 liquidglassdesign.com 指南）
+  liquid_glass_widgets: ^1.35.0
   # 权限申请
   permission_handler: ^11.3.0
   # 注解(@visibleForTesting)

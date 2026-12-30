@@ -129,7 +129,7 @@ class _BackupPageState extends State<BackupPage> {
       return '$title($n)';
     }
 
-    return showModalBottomSheet<BackupOptions>(
+    return showAppGlassBottomSheet<BackupOptions>(
       context: context,
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(
@@ -217,7 +217,7 @@ class _BackupPageState extends State<BackupPage> {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     return Scaffold(
-      appBar: AppBar(title: const Text('备份与恢复')),
+      appBar: AppGlassAppBar(title: const Text('备份与恢复')),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [

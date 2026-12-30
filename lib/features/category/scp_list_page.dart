@@ -3,6 +3,7 @@ import '../../core/constants.dart';
 import '../../core/services/database_helper.dart';
 import '../../core/models/scp_item_model.dart';
 import 'widgets/scp_list_item.dart';
+import '../../core/theme/liquid_glass.dart';
 
 /// SCP列表页 - 对应 ScpListFragment.kt
 class ScpListPage extends StatefulWidget {
@@ -58,7 +59,7 @@ class _ScpListPageState extends State<ScpListPage> {
   @override
   Widget build(BuildContext context) {
     if (_loading) {
-      return const Center(child: CircularProgressIndicator());
+      return const Center(child: AppGlassCircularProgressIndicator());
     }
     return ListView.builder(
       itemCount: _scpList.length,

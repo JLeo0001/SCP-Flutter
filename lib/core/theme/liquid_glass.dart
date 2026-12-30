@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart' as lg;
 
 /// Liquid Glass UI 的 Flutter 版实现。
 ///
@@ -767,16 +768,23 @@ class GlassCard extends StatelessWidget {
         child: child,
       );
     }
-    return GlassSurface(
-      style: style,
-      radius: radius,
-      tintColor: color ?? tintColor,
-      tintAmount: tintAmount,
+    // 指南建议：滚动列表里的卡片用 solid（零着色器成本），
+    // 高对比度模式也回退到实体卡片。
+    final surface = lg.GlassContainer.card(
+      surfaceStyle: lg.GlassSurfaceStyle.solid,
       padding: padding,
       margin: margin,
-      onTap: onTap,
+      color: color,
       child: child,
     );
+    final wrapped = onTap == null
+        ? surface
+        : GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: onTap,
+            child: surface,
+          );
+    return wrapped;
   }
 }
 
@@ -1158,4 +1166,682 @@ class GlassCheckbox extends StatelessWidget {
       ),
     );
   }
+}
+
+// ─────────────────── 仅液态玻璃模式生效的适配器 ───────────────────
+// 非玻璃主题一律走 Material 原控件，保证其他主题不受影响。
+
+/// 开关：玻璃模式用 liquid_glass_widgets 的 GlassSwitch，其余主题原样 Material。
+class AppGlassSwitch extends StatelessWidget {
+  const AppGlassSwitch({super.key, required this.value, required this.onChanged});
+
+  final bool value;
+  final ValueChanged<bool>? onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!context.liquidGlass.enabled) {
+      return Switch(value: value, onChanged: onChanged);
+    }
+    return lg.GlassSwitch(
+      value: value,
+      onChanged: onChanged,
+      quality: lg.GlassQuality.standard,
+    );
+  }
+}
+
+/// 滑块：玻璃模式用 GlassSlider，其余主题原样 Material Slider。
+class AppGlassSlider extends StatelessWidget {
+  const AppGlassSlider({
+    super.key,
+    required this.value,
+    required this.onChanged,
+    this.min = 0.0,
+    this.max = 1.0,
+    this.divisions,
+    this.label,
+    this.onChangeEnd,
+  });
+
+  final double value;
+  final ValueChanged<double>? onChanged;
+  final double min;
+  final double max;
+  final int? divisions;
+  final String? label;
+  final ValueChanged<double>? onChangeEnd;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!context.liquidGlass.enabled) {
+      return Slider(
+        value: value,
+        min: min,
+        max: max,
+        divisions: divisions,
+        label: label,
+        onChanged: onChanged,
+        onChangeEnd: onChangeEnd,
+      );
+    }
+    return lg.GlassSlider(
+      value: value,
+      min: min,
+      max: max,
+      divisions: divisions,
+      label: label,
+      onChanged: onChanged,
+      onChangeEnd: onChangeEnd,
+      quality: lg.GlassQuality.standard,
+    );
+  }
+}
+
+/// 复选框：玻璃模式用玻璃容器 + 对勾，其余主题原样 Material Checkbox。
+class AppGlassCheckbox extends StatelessWidget {
+  const AppGlassCheckbox({super.key, required this.value, required this.onChanged});
+
+  final bool? value;
+  final ValueChanged<bool?>? onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!context.liquidGlass.enabled) {
+      return Checkbox(value: value, onChanged: onChanged);
+    }
+    final on = value == true;
+    final t = context.liquidGlass.tokens;
+    return Semantics(
+      checked: on,
+      enabled: onChanged != null,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onChanged == null ? null : () => onChanged!(!on),
+        child: lg.GlassContainer(
+          width: 28,
+          height: 28,
+          padding: const EdgeInsets.all(4),
+          shape: const lg.LiquidRoundedSuperellipse(borderRadius: 9),
+          quality: lg.GlassQuality.standard,
+          child: on
+              ? Icon(Icons.check, size: 20, color: t.accent)
+              : const SizedBox.expand(),
+        ),
+      ),
+    );
+  }
+}
+
+/// AppBar：玻璃模式用 GlassAppBar，其余主题原样 Material AppBar。
+class AppGlassAppBar extends StatelessWidget implements PreferredSizeWidget {
+  const AppGlassAppBar({
+    super.key,
+    this.title,
+    this.leading,
+    this.actions,
+    this.automaticallyImplyLeading = true,
+    this.bottom,
+    this.centerTitle,
+    this.backgroundColor,
+    this.foregroundColor,
+    this.elevation,
+    this.toolbarHeight,
+  });
+
+  final Widget? title;
+  final Widget? leading;
+  final List<Widget>? actions;
+  final bool automaticallyImplyLeading;
+  final PreferredSizeWidget? bottom;
+  final bool? centerTitle;
+  final Color? backgroundColor;
+  final Color? foregroundColor;
+  final double? elevation;
+  final double? toolbarHeight;
+
+  @override
+  Size get preferredSize {
+    final h = toolbarHeight ?? kToolbarHeight;
+    return Size.fromHeight(h + (bottom?.preferredSize.height ?? 0));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!context.liquidGlass.enabled) {
+      return AppBar(
+        title: title,
+        leading: leading,
+        actions: actions,
+        automaticallyImplyLeading: automaticallyImplyLeading,
+        bottom: bottom,
+        centerTitle: centerTitle,
+        backgroundColor: backgroundColor,
+        foregroundColor: foregroundColor,
+        elevation: elevation,
+        toolbarHeight: toolbarHeight,
+      );
+    }
+    return lg.GlassAppBar(
+      title: title,
+      leading: leading,
+      actions: actions,
+      bottom: bottom,
+      centerTitle: centerTitle ?? true,
+      toolbarHeight: toolbarHeight ?? kToolbarHeight,
+    );
+  }
+}
+
+/// 文本输入框：玻璃模式用 GlassTextField，其余主题原样 Material TextField。
+class AppGlassTextField extends StatelessWidget {
+  const AppGlassTextField({
+    super.key,
+    this.controller,
+    this.focusNode,
+    this.enabled,
+    this.obscureText = false,
+    this.keyboardType,
+    this.textInputAction,
+    this.maxLines,
+    this.minLines,
+    this.expands = false,
+    this.autofocus = false,
+    this.onChanged,
+    this.onSubmitted,
+    this.style,
+    this.cursorColor,
+    this.textAlignVertical,
+    this.decoration,
+  });
+
+  final TextEditingController? controller;
+  final FocusNode? focusNode;
+  final bool? enabled;
+  final bool obscureText;
+  final TextInputType? keyboardType;
+  final TextInputAction? textInputAction;
+  final int? maxLines;
+  final int? minLines;
+  final bool expands;
+  final bool autofocus;
+  final ValueChanged<String>? onChanged;
+  final ValueChanged<String>? onSubmitted;
+  final TextStyle? style;
+  final Color? cursorColor;
+  final TextAlignVertical? textAlignVertical;
+  final InputDecoration? decoration;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!context.liquidGlass.enabled) {
+      return TextField(
+        controller: controller,
+        focusNode: focusNode,
+        enabled: enabled,
+        obscureText: obscureText,
+        keyboardType: keyboardType,
+        textInputAction: textInputAction,
+        maxLines: maxLines,
+        minLines: minLines,
+        expands: expands,
+        autofocus: autofocus,
+        onChanged: onChanged,
+        onSubmitted: onSubmitted,
+        style: style,
+        cursorColor: cursorColor,
+        textAlignVertical: textAlignVertical,
+        decoration: decoration,
+      );
+    }
+    final d = decoration;
+    final field = lg.GlassTextField(
+      controller: controller,
+      focusNode: focusNode,
+      enabled: enabled ?? true,
+      obscureText: obscureText,
+      keyboardType: keyboardType,
+      textInputAction: textInputAction,
+      maxLines: maxLines ?? 1,
+      minLines: minLines,
+      expands: expands,
+      autofocus: autofocus,
+      onChanged: onChanged,
+      onSubmitted: onSubmitted,
+      textStyle: style,
+      cursorColor: cursorColor,
+      textAlignVertical: textAlignVertical,
+      placeholder: d?.hintText ?? d?.labelText,
+      prefixIcon: d?.prefixIcon,
+      suffixIcon: d?.suffixIcon,
+    );
+    final helper = d?.helperText;
+    if (helper == null || helper.isEmpty) return field;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        field,
+        Padding(
+          padding: const EdgeInsets.only(left: 12, top: 4),
+          child: Text(
+            helper,
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// 对话框：玻璃模式用 GlassContainer 承载标题/内容/按钮，其余主题原样 AlertDialog。
+class AppGlassAlertDialog extends StatelessWidget {
+  const AppGlassAlertDialog({
+    super.key,
+    this.title,
+    this.content,
+    this.actions,
+  });
+
+  final Widget? title;
+  final Widget? content;
+  final List<Widget>? actions;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!context.liquidGlass.enabled) {
+      return AlertDialog(title: title, content: content, actions: actions);
+    }
+    final theme = Theme.of(context);
+    final titleStyle = theme.dialogTheme.titleTextStyle ?? theme.textTheme.headlineSmall;
+    final contentStyle = theme.dialogTheme.contentTextStyle ?? theme.textTheme.bodyMedium;
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      elevation: 0,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 40, vertical: 24),
+      child: lg.GlassContainer(
+        padding: const EdgeInsets.all(24),
+        shape: const lg.LiquidRoundedSuperellipse(borderRadius: 28),
+        quality: lg.GlassQuality.standard,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (title != null)
+              DefaultTextStyle(style: titleStyle ?? const TextStyle(), child: title!),
+            if (title != null && content != null) const SizedBox(height: 16),
+            if (content != null)
+              Flexible(
+                child: SingleChildScrollView(
+                  child: DefaultTextStyle(
+                    style: contentStyle ?? const TextStyle(),
+                    child: content!,
+                  ),
+                ),
+              ),
+            if (actions != null && actions!.isNotEmpty) ...[
+              const SizedBox(height: 20),
+              OverflowBar(
+                alignment: MainAxisAlignment.end,
+                overflowAlignment: OverflowBarAlignment.end,
+                spacing: 8,
+                overflowSpacing: 8,
+                children: actions!,
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 列表行：玻璃模式用 GlassListTile，其余主题原样 Material ListTile。
+class AppGlassListTile extends StatelessWidget {
+  const AppGlassListTile({
+    super.key,
+    this.leading,
+    this.title,
+    this.subtitle,
+    this.trailing,
+    this.onTap,
+    this.onLongPress,
+    this.contentPadding,
+    this.dense = false,
+    this.selected = false,
+    this.shape,
+    this.visualDensity,
+  });
+
+  final Widget? leading;
+  final Widget? title;
+  final Widget? subtitle;
+  final Widget? trailing;
+  final GestureTapCallback? onTap;
+  final GestureLongPressCallback? onLongPress;
+  final EdgeInsetsGeometry? contentPadding;
+  final bool dense;
+  final bool selected;
+  final ShapeBorder? shape;
+  final VisualDensity? visualDensity;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!context.liquidGlass.enabled) {
+      return ListTile(
+        leading: leading,
+        title: title,
+        subtitle: subtitle,
+        trailing: trailing,
+        onTap: onTap,
+        onLongPress: onLongPress,
+        contentPadding: contentPadding,
+        dense: dense,
+        selected: selected,
+        shape: shape,
+        visualDensity: visualDensity,
+      );
+    }
+    final t = context.liquidGlass.tokens;
+    return lg.GlassListTile(
+      leading: leading,
+      title: title ?? const SizedBox.shrink(),
+      subtitle: subtitle,
+      trailing: trailing,
+      onTap: onTap,
+      onLongPress: onLongPress,
+      contentPadding: contentPadding ??
+          EdgeInsets.symmetric(horizontal: 16, vertical: dense ? 4 : 8),
+      leadingIconColor: selected ? t.accent : null,
+      quality: lg.GlassQuality.standard,
+    );
+  }
+}
+
+/// 图标按钮：玻璃模式用 GlassIconButton，其余主题原样 Material IconButton。
+class AppGlassIconButton extends StatelessWidget {
+  const AppGlassIconButton({
+    super.key,
+    required this.icon,
+    this.onPressed,
+    this.tooltip,
+    this.constraints,
+    this.padding,
+    this.visualDensity,
+  });
+
+  final Widget icon;
+  final VoidCallback? onPressed;
+  final String? tooltip;
+  final BoxConstraints? constraints;
+  final EdgeInsetsGeometry? padding;
+  final VisualDensity? visualDensity;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!context.liquidGlass.enabled) {
+      return IconButton(
+        icon: icon,
+        onPressed: onPressed,
+        tooltip: tooltip,
+        constraints: constraints,
+        padding: padding,
+        visualDensity: visualDensity,
+      );
+    }
+    final button = lg.GlassIconButton(
+      icon: icon,
+      onPressed: onPressed,
+      quality: lg.GlassQuality.standard,
+    );
+    if (tooltip == null) return button;
+    return Tooltip(message: tooltip!, child: button);
+  }
+}
+
+/// 圆形进度：玻璃模式用 GlassProgressIndicator.circular，否则原样 Material。
+class AppGlassCircularProgressIndicator extends StatelessWidget {
+  const AppGlassCircularProgressIndicator({
+    super.key,
+    this.value,
+    this.color,
+    this.strokeWidth,
+  });
+
+  final double? value;
+  final Color? color;
+  final double? strokeWidth;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!context.liquidGlass.enabled) {
+      return CircularProgressIndicator(
+        value: value,
+        color: color,
+        strokeWidth: strokeWidth ?? 4.0,
+      );
+    }
+    return lg.GlassProgressIndicator.circular(
+      value: value,
+      color: color,
+      strokeWidth: strokeWidth ?? 2.5,
+      size: 24,
+      quality: lg.GlassQuality.standard,
+    );
+  }
+}
+
+/// 线性进度：玻璃模式用 GlassProgressIndicator.linear，否则原样 Material。
+class AppGlassLinearProgressIndicator extends StatelessWidget {
+  const AppGlassLinearProgressIndicator({super.key, this.value});
+
+  final double? value;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!context.liquidGlass.enabled) {
+      return LinearProgressIndicator(value: value);
+    }
+    return lg.GlassProgressIndicator.linear(
+      value: value,
+      quality: lg.GlassQuality.standard,
+    );
+  }
+}
+
+String? _chipLabelText(Widget label) {
+  if (label is Text) return label.data;
+  return null;
+}
+
+/// ActionChip：玻璃模式用 GlassChip（仅文本标签），否则原样 Material。
+class AppGlassActionChip extends StatelessWidget {
+  const AppGlassActionChip({
+    super.key,
+    required this.label,
+    this.avatar,
+    this.backgroundColor,
+    this.labelStyle,
+    this.onPressed,
+    this.side,
+    this.visualDensity,
+  });
+
+  final Widget label;
+  final Widget? avatar;
+  final Color? backgroundColor;
+  final TextStyle? labelStyle;
+  final VoidCallback? onPressed;
+  final BorderSide? side;
+  final VisualDensity? visualDensity;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = _chipLabelText(label);
+    if (!context.liquidGlass.enabled || text == null) {
+      return ActionChip(
+        label: label,
+        avatar: avatar,
+        backgroundColor: backgroundColor,
+        labelStyle: labelStyle,
+        onPressed: onPressed,
+        side: side,
+        visualDensity: visualDensity,
+      );
+    }
+    return lg.GlassChip(
+      label: text,
+      icon: avatar,
+      labelStyle: labelStyle,
+      onTap: onPressed,
+      selectedColor: backgroundColor,
+      quality: lg.GlassQuality.standard,
+    );
+  }
+}
+
+/// ChoiceChip：玻璃模式用 GlassChip（仅文本标签），否则原样 Material。
+class AppGlassChoiceChip extends StatelessWidget {
+  const AppGlassChoiceChip({
+    super.key,
+    required this.label,
+    this.avatar,
+    required this.selected,
+    this.onSelected,
+    this.selectedColor,
+  });
+
+  final Widget label;
+  final Widget? avatar;
+  final bool selected;
+  final ValueChanged<bool>? onSelected;
+  final Color? selectedColor;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = _chipLabelText(label);
+    if (!context.liquidGlass.enabled || text == null) {
+      return ChoiceChip(
+        label: label,
+        avatar: avatar,
+        selected: selected,
+        onSelected: onSelected,
+        selectedColor: selectedColor,
+      );
+    }
+    return lg.GlassChip(
+      label: text,
+      icon: avatar,
+      selected: selected,
+      selectedColor: selectedColor,
+      onTap: onSelected == null ? null : () => onSelected!(!selected),
+      quality: lg.GlassQuality.standard,
+    );
+  }
+}
+
+/// TabBar：玻璃模式下用 GlassContainer 包裹原生 TabBar（保留 TabController 语义）。
+class AppGlassTabBar extends StatelessWidget implements PreferredSizeWidget {
+  const AppGlassTabBar({
+    super.key,
+    this.controller,
+    this.isScrollable = false,
+    required this.tabs,
+  });
+
+  final TabController? controller;
+  final bool isScrollable;
+  final List<Widget> tabs;
+
+  @override
+  Size get preferredSize => const Size.fromHeight(56);
+
+  @override
+  Widget build(BuildContext context) {
+    if (!context.liquidGlass.enabled) {
+      return TabBar(
+        controller: controller,
+        isScrollable: isScrollable,
+        tabs: tabs,
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 4, 12, 6),
+      child: lg.GlassContainer(
+        padding: EdgeInsets.zero,
+        shape: const lg.LiquidRoundedSuperellipse(borderRadius: 18),
+        quality: lg.GlassQuality.standard,
+        child: TabBar(
+          controller: controller,
+          isScrollable: isScrollable,
+          tabs: tabs,
+        ),
+      ),
+    );
+  }
+}
+
+/// 底部弹层：玻璃模式下把 Material 弹层的背景换成 GlassContainer，其余主题原样。
+Future<T?> showAppGlassBottomSheet<T>({
+  required BuildContext context,
+  required WidgetBuilder builder,
+  bool isScrollControlled = false,
+  ShapeBorder? shape,
+  bool? showDragHandle,
+  BoxConstraints? constraints,
+  Color? backgroundColor,
+}) {
+  final glass = context.liquidGlass.enabled;
+  if (!glass) {
+    return showModalBottomSheet<T>(
+      context: context,
+      isScrollControlled: isScrollControlled,
+      shape: shape,
+      showDragHandle: showDragHandle,
+      constraints: constraints,
+      backgroundColor: backgroundColor,
+      builder: builder,
+    );
+  }
+  return showModalBottomSheet<T>(
+    context: context,
+    isScrollControlled: isScrollControlled,
+    backgroundColor: Colors.transparent,
+    elevation: 0,
+    constraints: constraints,
+    builder: (ctx) => Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
+      child: lg.GlassContainer(
+        shape: const lg.LiquidRoundedSuperellipse(borderRadius: 28),
+        quality: lg.GlassQuality.standard,
+        padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
+        child: SafeArea(
+          top: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (showDragHandle == true)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6, bottom: 4),
+                  child: Container(
+                    width: 36,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: Theme.of(ctx)
+                          .colorScheme
+                          .onSurfaceVariant
+                          .withValues(alpha: 0.4),
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+              Flexible(child: builder(ctx)),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
 }

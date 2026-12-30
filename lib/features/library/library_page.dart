@@ -11,7 +11,7 @@ class LibraryPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     return Scaffold(
-      appBar: AppBar(title: const Text('图书馆')),
+      appBar: AppGlassAppBar(title: const Text('图书馆')),
       body: ListView.builder(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
         itemCount: _data.length,
@@ -19,7 +19,7 @@ class LibraryPage extends StatelessWidget {
           final s = _data[i];
           return GlassCard(
             margin: const EdgeInsets.symmetric(vertical: 4),
-            child: ListTile(
+            child: AppGlassListTile(
               leading: CircleAvatar(
                 backgroundColor: cs.primaryContainer,
                 child: Icon(s.icon, color: cs.onPrimaryContainer, size: 20),

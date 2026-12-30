@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../core/services/database_helper.dart';
 import '../detail/detail_page.dart';
+import '../../core/theme/liquid_glass.dart';
 
 /// 编号直达 — 仿计算器键盘，Material Design 3 自适应
 class DirectPage extends StatefulWidget {
@@ -77,7 +78,7 @@ class _DirectPageState extends State<DirectPage> {
     final cs = theme.colorScheme;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('编号直达')),
+      appBar: AppGlassAppBar(title: const Text('编号直达')),
       body: SafeArea(
         child: Column(
           children: [

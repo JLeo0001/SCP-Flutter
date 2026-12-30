@@ -13,7 +13,7 @@ class BackgroundInfoPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     return Scaffold(
-      appBar: AppBar(title: const Text('背景资料')),
+      appBar: AppGlassAppBar(title: const Text('背景资料')),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
         children: [
@@ -36,7 +36,7 @@ class BackgroundInfoPage extends StatelessWidget {
       IconData icon, String subtitle, List<int> cats) {
     return GlassCard(
       margin: const EdgeInsets.symmetric(vertical: 3),
-      child: ListTile(
+      child: AppGlassListTile(
         leading: CircleAvatar(
           backgroundColor: cs.primaryContainer,
           child: Icon(icon, color: cs.onPrimaryContainer, size: 20),
@@ -58,7 +58,7 @@ class BackgroundInfoPage extends StatelessWidget {
       IconData icon, String subtitle, int scpType) {
     return GlassCard(
       margin: const EdgeInsets.symmetric(vertical: 3),
-      child: ListTile(
+      child: AppGlassListTile(
         leading: CircleAvatar(
           backgroundColor: cs.primaryContainer,
           child: Icon(icon, color: cs.onPrimaryContainer, size: 20),
@@ -78,7 +78,7 @@ class BackgroundInfoPage extends StatelessWidget {
   Widget _wikidotCard(BuildContext context, ColorScheme cs, _WikidotRef s) {
     return GlassCard(
       margin: const EdgeInsets.symmetric(vertical: 3),
-      child: ListTile(
+      child: AppGlassListTile(
         leading: CircleAvatar(
           backgroundColor: cs.tertiaryContainer,
           child: Icon(s.icon, color: cs.onTertiaryContainer, size: 20),

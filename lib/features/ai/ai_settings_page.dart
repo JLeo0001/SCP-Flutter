@@ -24,7 +24,7 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     return Scaffold(
-      appBar: AppBar(title: const Text('AI 设置')),
+      appBar: AppGlassAppBar(title: const Text('AI 设置')),
       body: ListView(
         padding: const EdgeInsets.only(bottom: 32),
         children: [
@@ -56,7 +56,7 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
               },
               children: [
                 for (final p in _s.providers)
-                  ListTile(
+                  AppGlassListTile(
                     key: ValueKey(p.id),
                     leading: Icon(
                       p.type == AiProviderType.openai
@@ -73,7 +73,7 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
-                    trailing: Switch(
+                    trailing: AppGlassSwitch(
                         value: p.enabled,
                         onChanged: (v) {
                           p.enabled = v;
@@ -97,13 +97,13 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
                 context, Icons.tune, '没有可用功能', '添加自定义功能后,会显示为阅读页 AI 助手里的快捷操作。')
           else
             for (final f in _s.features.where((f) => f.id != 'chat'))
-              ListTile(
+              AppGlassListTile(
                 leading: Icon(_featureIcon(f.id),
                     color: f.enabled ? cs.primary : cs.outlineVariant),
                 title: Text(f.name),
                 subtitle: Text(_featureSubtitle(f),
                     maxLines: 1, overflow: TextOverflow.ellipsis),
-                trailing: Switch(
+                trailing: AppGlassSwitch(
                     value: f.enabled,
                     onChanged: (v) {
                       f.enabled = v;
@@ -114,9 +114,9 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
               ),
           const Divider(),
           _sectionHeader(context, '阅读上下文'),
-          ListTile(
+          AppGlassListTile(
             title: Text('正文携带上限 · ${_s.contextMaxChars} 字'),
-            subtitle: Slider(
+            subtitle: AppGlassSlider(
               min: 1000,
               max: 30000,
               divisions: 58,
@@ -228,7 +228,7 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
   Future<void> _deleteFeature(AiFeatureConfig f) async {
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => AppGlassAlertDialog(
         title: const Text('删除功能'),
         content: Text('确定删除「${f.name}」?该操作不可撤销。'),
         actions: [
@@ -427,7 +427,7 @@ class _ProviderEditPageState extends State<_ProviderEditPage> {
   Future<void> _delete() async {
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => AppGlassAlertDialog(
         title: const Text('删除供应商'),
         content: const Text('已绑定此供应商的功能将变为未绑定状态。'),
         actions: [
@@ -470,11 +470,11 @@ class _ProviderEditPageState extends State<_ProviderEditPage> {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     return Scaffold(
-      appBar: AppBar(
+      appBar: AppGlassAppBar(
         title: Text(_isNew ? '添加供应商' : '编辑供应商'),
         actions: [
           if (!_isNew)
-            IconButton(
+            AppGlassIconButton(
                 icon: const Icon(Icons.delete_outline),
                 tooltip: '删除',
                 onPressed: _delete),
@@ -505,7 +505,7 @@ class _ProviderEditPageState extends State<_ProviderEditPage> {
             },
           ),
           const SizedBox(height: 14),
-          TextField(
+          AppGlassTextField(
             controller: _name,
             decoration: const InputDecoration(
                 labelText: '名称',
@@ -513,7 +513,7 @@ class _ProviderEditPageState extends State<_ProviderEditPage> {
                 border: OutlineInputBorder()),
           ),
           const SizedBox(height: 14),
-          TextField(
+          AppGlassTextField(
             controller: _base,
             keyboardType: TextInputType.url,
             decoration: InputDecoration(
@@ -525,20 +525,20 @@ class _ProviderEditPageState extends State<_ProviderEditPage> {
                 border: const OutlineInputBorder()),
           ),
           const SizedBox(height: 14),
-          TextField(
+          AppGlassTextField(
             controller: _key,
             obscureText: _obscureKey,
             decoration: InputDecoration(
                 labelText: 'API 密钥',
                 border: const OutlineInputBorder(),
-                suffixIcon: IconButton(
+                suffixIcon: AppGlassIconButton(
                   icon: Icon(
                       _obscureKey ? Icons.visibility_off : Icons.visibility),
                   onPressed: () => setState(() => _obscureKey = !_obscureKey),
                 )),
           ),
           const SizedBox(height: 14),
-          TextField(
+          AppGlassTextField(
             controller: _model,
             decoration: InputDecoration(
                 labelText: '模型',
@@ -548,7 +548,7 @@ class _ProviderEditPageState extends State<_ProviderEditPage> {
           const SizedBox(height: 14),
           Row(children: [
             Expanded(
-              child: TextField(
+              child: AppGlassTextField(
                 controller: _temp,
                 keyboardType:
                     const TextInputType.numberWithOptions(decimal: true),
@@ -560,7 +560,7 @@ class _ProviderEditPageState extends State<_ProviderEditPage> {
             ),
             const SizedBox(width: 12),
             Expanded(
-              child: TextField(
+              child: AppGlassTextField(
                 controller: _maxTok,
                 keyboardType: TextInputType.number,
                 decoration: const InputDecoration(
@@ -579,7 +579,7 @@ class _ProviderEditPageState extends State<_ProviderEditPage> {
             onChanged: (v) => setState(() => _stream = v),
           ),
           const Divider(height: 24),
-          TextField(
+          AppGlassTextField(
             controller: _path,
             decoration: InputDecoration(
                 labelText: '自定义请求路径 (可选)',
@@ -592,7 +592,7 @@ class _ProviderEditPageState extends State<_ProviderEditPage> {
                 border: const OutlineInputBorder()),
           ),
           const SizedBox(height: 14),
-          TextField(
+          AppGlassTextField(
             controller: _headers,
             maxLines: 3,
             decoration: const InputDecoration(
@@ -614,7 +614,7 @@ class _ProviderEditPageState extends State<_ProviderEditPage> {
                 ? const SizedBox(
                     width: 16,
                     height: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2))
+                    child: AppGlassCircularProgressIndicator(strokeWidth: 2))
                 : const Icon(Icons.network_check),
             label: Text(_testResult == null
                 ? '测试连接'
@@ -700,7 +700,7 @@ class _FeatureEditPageState extends State<_FeatureEditPage> {
     final providers =
         widget.settings.providers.where((p) => p.enabled).toList();
     return Scaffold(
-      appBar: AppBar(
+      appBar: AppGlassAppBar(
         title: Text(_builtin ? '编辑功能 · ${_f.name}' : '自定义功能'),
         actions: [
           TextButton(
@@ -726,7 +726,7 @@ class _FeatureEditPageState extends State<_FeatureEditPage> {
           if (!_builtin)
             Padding(
               padding: const EdgeInsets.only(bottom: 14),
-              child: TextField(
+              child: AppGlassTextField(
                 controller: _name,
                 decoration: const InputDecoration(
                     labelText: '功能名称', border: OutlineInputBorder()),
@@ -745,7 +745,7 @@ class _FeatureEditPageState extends State<_FeatureEditPage> {
             onChanged: (v) => setState(() => _providerId = v ?? ''),
           ),
           const SizedBox(height: 14),
-          TextField(
+          AppGlassTextField(
             controller: _model,
             decoration: InputDecoration(
               labelText: '模型覆盖 (可选)',
@@ -777,7 +777,7 @@ class _FeatureEditPageState extends State<_FeatureEditPage> {
           const Divider(height: 24),
           Text('系统提示词 (System)', style: Theme.of(context).textTheme.titleSmall),
           const SizedBox(height: 6),
-          TextField(
+          AppGlassTextField(
             controller: _system,
             maxLines: 4,
             decoration: const InputDecoration(
@@ -789,7 +789,7 @@ class _FeatureEditPageState extends State<_FeatureEditPage> {
           if (!_isChat) ...[
             Text('用户提示词模板', style: Theme.of(context).textTheme.titleSmall),
             const SizedBox(height: 6),
-            TextField(
+            AppGlassTextField(
               controller: _user,
               maxLines: 6,
               decoration: const InputDecoration(

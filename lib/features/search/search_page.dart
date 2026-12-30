@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../../core/backend/backend_service.dart';
 import '../../core/services/preference_service.dart';
 import '../detail/detail_page.dart';
+import '../../core/theme/liquid_glass.dart';
 
 /// 搜索页 — 通过 BackendService 统一路由（离线FTS5 / 标题搜索）
 class SearchPage extends StatefulWidget {
@@ -95,8 +96,8 @@ class _SearchPageState extends State<SearchPage> {
     final cs = Theme.of(context).colorScheme;
 
     return Scaffold(
-      appBar: AppBar(
-        title: TextField(
+      appBar: AppGlassAppBar(
+        title: AppGlassTextField(
           controller: _searchController,
           autofocus: true,
           decoration: InputDecoration(
@@ -109,7 +110,7 @@ class _SearchPageState extends State<SearchPage> {
         ),
       ),
       body: _searching
-          ? const Center(child: CircularProgressIndicator())
+          ? const Center(child: AppGlassCircularProgressIndicator())
           : _results.isEmpty
               ? Center(
                   child: Column(
@@ -156,7 +157,7 @@ class _SearchPageState extends State<SearchPage> {
                           final scpType = item['scp_type'] as int?;
                           final index = item['_index'] as int?;
 
-                          return ListTile(
+                          return AppGlassListTile(
                             leading: Icon(
                               _typeIcon(scpType),
                               size: 20,

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:dynamic_color/dynamic_color.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart' as lg;
 import 'core/theme/app_theme.dart';
 import 'core/theme/liquid_glass.dart';
 import 'core/backend/backend_service.dart';
@@ -117,7 +118,7 @@ class _ThemeApp extends StatelessWidget {
       },
       themeAnimationDuration: const Duration(milliseconds: 500),
       themeAnimationCurve: Curves.easeInOut,
-      home: glass ? _buildGlassHome() : _buildHome(),
+      home: glass ? _buildGlassHome(context) : _buildHome(),
     );
   }
 
@@ -137,18 +138,19 @@ class _ThemeApp extends StatelessWidget {
     );
   }
 
-  /// 液态玻璃主题的首页壳：柔光网格背景 + 玻璃底栏。
-  Widget _buildGlassHome() {
-    return Scaffold(
+  /// 液态玻璃主题的首页壳：使用 liquid_glass_widgets 的 GlassScaffold + GlassTabBar。
+  Widget _buildGlassHome(BuildContext context) {
+    return lg.GlassScaffold(
       backgroundColor: Colors.transparent,
+      extendBody: false,
       body: IndexedStack(index: currentIndex, children: pages),
-      bottomNavigationBar: GlassTabBar(
-        currentIndex: currentIndex,
-        onTap: onTabChange,
-        items: const [
-          GlassTabBarItem(icon: Icons.home_outlined, activeIcon: Icons.home, label: '首页'),
-          GlassTabBarItem(icon: Icons.bookmark_border, activeIcon: Icons.bookmark, label: '待读'),
-          GlassTabBarItem(icon: Icons.person_outline, activeIcon: Icons.person, label: '我的'),
+      bottomBar: lg.GlassTabBar.bottom(
+        selectedIndex: currentIndex,
+        onTabSelected: onTabChange,
+        tabs: const [
+          lg.GlassTab(icon: Icon(Icons.home_outlined), activeIcon: Icon(Icons.home), label: '首页'),
+          lg.GlassTab(icon: Icon(Icons.bookmark_border), activeIcon: Icon(Icons.bookmark), label: '待读'),
+          lg.GlassTab(icon: Icon(Icons.person_outline), activeIcon: Icon(Icons.person), label: '我的'),
         ],
       ),
     );

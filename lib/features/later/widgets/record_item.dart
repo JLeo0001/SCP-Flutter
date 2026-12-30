@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../../core/models/scp_record_model.dart';
 import '../../detail/detail_page.dart';
+import '../../../core/theme/liquid_glass.dart';
 
 /// 记录项 widget
 class RecordItem extends StatelessWidget {
@@ -10,7 +11,7 @@ class RecordItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ListTile(
+    return AppGlassListTile(
       title: Text(record.title,
           maxLines: 2, overflow: TextOverflow.ellipsis),
       subtitle: Text(record.showTime,

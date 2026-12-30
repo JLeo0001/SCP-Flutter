@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
 import '../../core/theme/app_theme.dart';
-import '../../core/theme/liquid_glass.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart' as lg;
 import 'home_page_content.dart';
 import '../search/search_page.dart';
 import '../direct/direct_page.dart';
 import '../random/random_page.dart';
+import '../../core/theme/liquid_glass.dart';
 
 /// 首页 — 搜索框占顶栏
 class HomePage extends StatelessWidget {
@@ -14,7 +15,7 @@ class HomePage extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     return Scaffold(
-      appBar: AppBar(
+      appBar: AppGlassAppBar(
         title: GestureDetector(
           onTap: () => Navigator.push(
             context,
@@ -23,7 +24,7 @@ class HomePage extends StatelessWidget {
           child: _searchField(cs),
         ),
         actions: [
-          IconButton(
+          AppGlassIconButton(
             icon: const Icon(Icons.tag),
             tooltip: '编号直达',
             onPressed: () => Navigator.push(
@@ -31,7 +32,7 @@ class HomePage extends StatelessWidget {
               MaterialPageRoute(builder: (_) => const DirectPage()),
             ),
           ),
-          IconButton(
+          AppGlassIconButton(
             icon: const Icon(Icons.shuffle),
             tooltip: '随机',
             onPressed: () => Navigator.push(
@@ -71,12 +72,10 @@ class HomePage extends StatelessWidget {
         child: content,
       );
     }
-    return GlassSurface(
-      style: GlassSurfaceStyle.hybrid,
+    return lg.GlassContainer(
       height: 38,
-      radius: 24,
-      blur: 8,
-      tintAmount: 0.6,
+      shape: const lg.LiquidRoundedSuperellipse(borderRadius: 24),
+      quality: lg.GlassQuality.standard,
       padding: const EdgeInsets.symmetric(horizontal: 14),
       child: content,
     );

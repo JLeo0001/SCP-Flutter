@@ -11,6 +11,7 @@ import '../category/group_list_page.dart';
 import '../category/doc_list_page.dart';
 import '../category/international_page.dart';
 import 'widgets/feed_item.dart';
+import '../../core/theme/liquid_glass.dart';
 
 /// 首页内容
 class HomePageContent extends StatefulWidget {
@@ -177,7 +178,7 @@ class _HomePageContentState extends State<HomePageContent> {
       return [
         const Padding(
           padding: EdgeInsets.symmetric(vertical: 32),
-          child: Center(child: CircularProgressIndicator()),
+          child: Center(child: AppGlassCircularProgressIndicator()),
         ),
       ];
     }

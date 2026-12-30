@@ -42,7 +42,7 @@ class _AboutPageState extends State<AboutPage> {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     return Scaffold(
-      appBar: AppBar(title: const Text('关于')),
+      appBar: AppGlassAppBar(title: const Text('关于')),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
@@ -156,7 +156,7 @@ class _AboutPageState extends State<AboutPage> {
   Widget _buildLink(BuildContext context, ColorScheme cs, String title, IconData icon, VoidCallback onTap) {
     return GlassCard(
       margin: const EdgeInsets.symmetric(vertical: 3),
-      child: ListTile(
+      child: AppGlassListTile(
         leading: Icon(icon, size: 20, color: cs.primary),
         title: Text(title, style: TextStyle(fontSize: 15, color: cs.onSurface)),
         trailing: const Icon(Icons.chevron_right, size: 18),

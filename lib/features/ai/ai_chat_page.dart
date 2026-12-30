@@ -9,6 +9,7 @@ import 'package:flutter_markdown/flutter_markdown.dart';
 import '../../core/ai/ai_models.dart';
 import '../../core/ai/ai_service.dart';
 import '../../core/ai/article_text.dart';
+import '../../core/theme/liquid_glass.dart';
 
 /// AI 助手对话页 —— 快捷功能 + 自由对话,流式输出
 ///
@@ -462,7 +463,7 @@ class _AiChatPageState extends State<AiChatPage> {
                 : ' · 注入正文';
     return Scaffold(
         backgroundColor: widget.bg,
-        appBar: AppBar(
+        appBar: AppGlassAppBar(
           backgroundColor: widget.bg,
           foregroundColor: fg,
           elevation: 0,
@@ -479,7 +480,7 @@ class _AiChatPageState extends State<AiChatPage> {
           ]),
           actions: [
             if (_msgs.isNotEmpty)
-              IconButton(icon: const Icon(Icons.delete_sweep, size: 20), tooltip: '清空对话', onPressed: _clear),
+              AppGlassIconButton(icon: const Icon(Icons.delete_sweep, size: 20), tooltip: '清空对话', onPressed: _clear),
           ],
         ),
         body: Column(
@@ -675,7 +676,7 @@ class _AiChatPageState extends State<AiChatPage> {
     );
   }
 
-  Widget _miniBtn(IconData icon, String tip, Color color, VoidCallback onTap) {    return IconButton(
+  Widget _miniBtn(IconData icon, String tip, Color color, VoidCallback onTap) {    return AppGlassIconButton(
       visualDensity: VisualDensity.compact,
       padding: EdgeInsets.zero,
       constraints: const BoxConstraints(minWidth: 28, minHeight: 24),
@@ -697,7 +698,7 @@ class _AiChatPageState extends State<AiChatPage> {
           for (final f in feats)
             Padding(
               padding: const EdgeInsets.only(right: 8),
-              child: ActionChip(
+              child: AppGlassActionChip(
                 visualDensity: VisualDensity.compact,
                 side: BorderSide(color: widget.border),
                 backgroundColor: Colors.transparent,
@@ -718,7 +719,7 @@ class _AiChatPageState extends State<AiChatPage> {
         padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
         child: Row(children: [
           Expanded(
-            child: TextField(
+            child: AppGlassTextField(
               controller: _input,
               focusNode: _inputFocus,
               enabled: chatEnabled,

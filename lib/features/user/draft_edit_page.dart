@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../core/services/database_helper.dart';
 import '../../core/models/draft_model.dart';
+import '../../core/theme/liquid_glass.dart';
 
 /// 草稿编辑页 — 增强版（自动保存 + 字数统计 + 未保存提示）
 class DraftEditPage extends StatefulWidget {
@@ -139,7 +140,7 @@ class _DraftEditPageState extends State<DraftEditPage> {
     if (!_dirty) return true;
     final result = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => AppGlassAlertDialog(
         title: const Text('未保存的更改'),
         content: const Text('当前草稿有未保存的更改，是否保存后再退出？'),
         actions: [
@@ -182,10 +183,10 @@ class _DraftEditPageState extends State<DraftEditPage> {
         }
       },
       child: Scaffold(
-        appBar: AppBar(
+        appBar: AppGlassAppBar(
           title: const Text('编辑草稿'),
           actions: [
-            IconButton(
+            AppGlassIconButton(
               icon: const Icon(Icons.undo),
               tooltip: '撤回 (${_undoStack.length - 1})',
               onPressed: _undoStack.length > 1 ? _undo : null,
@@ -200,7 +201,7 @@ class _DraftEditPageState extends State<DraftEditPage> {
                   ? const SizedBox(
                       width: 16,
                       height: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2),
+                      child: AppGlassCircularProgressIndicator(strokeWidth: 2),
                     )
                   : Icon(_dirty ? Icons.save : Icons.check_circle,
                       size: 18),
@@ -213,7 +214,7 @@ class _DraftEditPageState extends State<DraftEditPage> {
             // 标题输入
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-              child: TextField(
+              child: AppGlassTextField(
                 controller: _titleController,
                 decoration: InputDecoration(
                   hintText: '标题（可选）',
@@ -231,7 +232,7 @@ class _DraftEditPageState extends State<DraftEditPage> {
             Expanded(
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: TextField(
+                child: AppGlassTextField(
                   controller: _contentController,
                   decoration: InputDecoration(
                     hintText: '开始写作…',

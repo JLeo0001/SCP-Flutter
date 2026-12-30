@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../core/services/preference_service.dart';
+import '../../core/theme/liquid_glass.dart';
 
 /// 设置页 - 对应 SettingsActivity.kt
 class SettingsPage extends StatefulWidget {
@@ -21,7 +22,7 @@ class _SettingsPageState extends State<SettingsPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('阅读设置')),
+      appBar: AppGlassAppBar(title: const Text('阅读设置')),
       body: ListView(
         children: [
           SwitchListTile(
@@ -33,7 +34,7 @@ class _SettingsPageState extends State<SettingsPage> {
             },
           ),
           const Divider(),
-          ListTile(
+          AppGlassListTile(
             title: const Text('字体大小'),
             subtitle: Text(
                 '当前: ${PreferenceService.getDetailTextSize()}'),
@@ -41,7 +42,7 @@ class _SettingsPageState extends State<SettingsPage> {
               // 字体大小设置
             },
           ),
-          ListTile(
+          AppGlassListTile(
             title: const Text('简体/繁体'),
             subtitle: Text(
               PreferenceService.getHanzType() == 0 ? '简体' : '繁体',

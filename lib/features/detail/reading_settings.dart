@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
 import '../../core/services/preference_service.dart';
 import '../../core/utils/permissions.dart';
+import '../../core/theme/liquid_glass.dart';
 
 /// 阅读设置变更类型
 /// 阅读设置变更类型
@@ -247,7 +248,7 @@ class _ReadingSettingsPanelState extends State<ReadingSettingsPanel> {
           _sectionTitle('阅读主题', cs),
           Wrap(spacing: 8, runSpacing: 8, children: List.generate(ReadingTheme.labels.length, (i) {
             final active = _readingTheme == i;
-            return ChoiceChip(
+            return AppGlassChoiceChip(
               avatar: Icon(ReadingTheme.icons[i], size: 16, color: active ? cs.onPrimaryContainer : null),
               label: Text(ReadingTheme.labels[i], style: const TextStyle(fontSize: 12)),
               selected: active,
@@ -260,14 +261,14 @@ class _ReadingSettingsPanelState extends State<ReadingSettingsPanel> {
           // ═══ 字号 ═══
           _sectionTitle('字号', cs),
           Row(children: [
-            IconButton(onPressed: () => setState(() { _textSize = (_textSize - 2).clamp(12, 32); _saveVisual(); }), icon: const Icon(Icons.text_decrease)),
-            Expanded(child: Slider(
+            AppGlassIconButton(onPressed: () => setState(() { _textSize = (_textSize - 2).clamp(12, 32); _saveVisual(); }), icon: const Icon(Icons.text_decrease)),
+            Expanded(child: AppGlassSlider(
               value: _textSize, min: 12, max: 32, divisions: 10,
               label: '${_textSize.toInt()}px',
               onChanged: (v) => setState(() => _textSize = v),
               onChangeEnd: (_) => _saveVisual(),
             )),
-            IconButton(onPressed: () => setState(() { _textSize = (_textSize + 2).clamp(12, 32); _saveVisual(); }), icon: const Icon(Icons.text_increase)),
+            AppGlassIconButton(onPressed: () => setState(() { _textSize = (_textSize + 2).clamp(12, 32); _saveVisual(); }), icon: const Icon(Icons.text_increase)),
             SizedBox(width: 40, child: Text('${_textSize.toInt()}px', style: TextStyle(fontSize: 13, color: cs.onSurface))),
           ]),
           Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: _presetSizes.map((s) {
@@ -286,7 +287,7 @@ class _ReadingSettingsPanelState extends State<ReadingSettingsPanel> {
           _sectionTitle('字重', cs),
           Wrap(spacing: 6, children: List.generate(FontWeightOption.labels.length, (i) {
             final active = _fontWeight == i;
-            return ChoiceChip(
+            return AppGlassChoiceChip(
               label: Text(FontWeightOption.labels[i], style: const TextStyle(fontSize: 12)),
               selected: active,
               selectedColor: cs.primaryContainer,
@@ -297,12 +298,12 @@ class _ReadingSettingsPanelState extends State<ReadingSettingsPanel> {
           // ═══ 字体 + 行高 ═══
           _sectionTitle('字体', cs),
           Wrap(spacing: 8, children: [
-            ChoiceChip(
+            AppGlassChoiceChip(
               label: Text('系统', style: const TextStyle(fontSize: 13)),
               selected: _fontFamily == 0,
               onSelected: (_) => setState(() { _fontFamily = 0; _saveVisual(); }),
             ),
-            ActionChip(
+            AppGlassActionChip(
               avatar: const Icon(Icons.folder_open, size: 16),
               label: Text('扫描', style: TextStyle(fontSize: 12, color: cs.primary)),
               onPressed: _scanFonts,
@@ -315,7 +316,7 @@ class _ReadingSettingsPanelState extends State<ReadingSettingsPanel> {
             ...List.generate(_customFontNames.length, (i) => _fontChip(i, cs)),
           _sectionTitle('行高', cs),
           Row(children: [
-            Expanded(child: Slider(
+            Expanded(child: AppGlassSlider(
               value: _lineHeight, min: 1.2, max: 2.6, divisions: 14,
               label: _lineHeight.toStringAsFixed(1),
               onChanged: (v) => setState(() => _lineHeight = v),
@@ -329,7 +330,7 @@ class _ReadingSettingsPanelState extends State<ReadingSettingsPanel> {
           Row(children: [
             const Text('×', style: TextStyle(fontSize: 13)),
             const SizedBox(width: 8),
-            Expanded(child: Slider(
+            Expanded(child: AppGlassSlider(
               value: _headingScale, min: 0.8, max: 1.6, divisions: 8,
               label: _headingScale.toStringAsFixed(1)+'x',
               onChanged: (v) => setState(() => _headingScale = v),
@@ -341,7 +342,7 @@ class _ReadingSettingsPanelState extends State<ReadingSettingsPanel> {
           // ═══ 代码字号 ═══
           _sectionTitle('代码字号', cs),
           Row(children: [
-            Expanded(child: Slider(
+            Expanded(child: AppGlassSlider(
               value: _codeFontScale, min: 0.7, max: 1.3, divisions: 12,
               label: _codeFontScale.toStringAsFixed(1)+'x',
               onChanged: (v) => setState(() => _codeFontScale = v),
@@ -373,7 +374,7 @@ class _ReadingSettingsPanelState extends State<ReadingSettingsPanel> {
           Row(children: [
             Text('段距', style: TextStyle(fontSize: 13, color: cs.onSurface)),
             const SizedBox(width: 12),
-            Expanded(child: Slider(
+            Expanded(child: AppGlassSlider(
               value: _paraSpacing, min: 0.5, max: 2.5, divisions: 8,
               label: _paraSpacing.toStringAsFixed(1)+'x',
               onChanged: (v) => setState(() => _paraSpacing = v),
@@ -409,7 +410,7 @@ class _ReadingSettingsPanelState extends State<ReadingSettingsPanel> {
           _sectionTitle('引用块样式', cs),
           Wrap(spacing: 8, children: List.generate(BlockquoteStyle.labels.length, (i) {
             final active = _blockquoteStyle == i;
-            return ChoiceChip(
+            return AppGlassChoiceChip(
               avatar: Icon(BlockquoteStyle.icons[i], size: 16),
               label: Text(BlockquoteStyle.labels[i], style: const TextStyle(fontSize: 12)),
               selected: active,
@@ -446,7 +447,7 @@ class _ReadingSettingsPanelState extends State<ReadingSettingsPanel> {
             title: const Text('自动滚动', style: TextStyle(fontSize: 14)),
             subtitle: _autoScroll ? Row(children: [
               Text('速度', style: TextStyle(fontSize: 12, color: cs.onSurface.withValues(alpha: 0.5))),
-              Expanded(child: Slider(
+              Expanded(child: AppGlassSlider(
                 value: _autoSpeed, min: 0.5, max: 5.0, divisions: 9,
                 onChanged: (v) => setState(() { _autoSpeed = v; _saveToggle(); }),
               )),
@@ -477,7 +478,7 @@ class _ReadingSettingsPanelState extends State<ReadingSettingsPanel> {
 
   Widget _chip(String label, int value, int current, ValueChanged<int> onTap, ColorScheme cs) {
     final active = current == value;
-    return ChoiceChip(
+    return AppGlassChoiceChip(
       label: Text(label, style: const TextStyle(fontSize: 12)),
       selected: active,
       selectedColor: cs.primaryContainer,
@@ -497,7 +498,7 @@ class _ReadingSettingsPanelState extends State<ReadingSettingsPanel> {
     final active = _fontFamily == 1 + index;
     return Padding(
       padding: const EdgeInsets.only(right: 8, bottom: 4),
-      child: ChoiceChip(
+      child: AppGlassChoiceChip(
         label: Text(_customFontNames[index], style: const TextStyle(fontSize: 13)),
         selected: active,
         selectedColor: cs.primaryContainer,

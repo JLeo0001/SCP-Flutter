@@ -30,7 +30,7 @@ class GroupListPage extends StatelessWidget {
     final cats = _categories ?? entryCategories[entryType] ?? [];
     final assetIcon = _entryIcons[entryType];
     return Scaffold(
-      appBar: AppBar(title: Text(title)),
+      appBar: AppGlassAppBar(title: Text(title)),
       body: ListView.builder(
         padding: const EdgeInsets.all(8),
         itemCount: cats.length,
@@ -40,7 +40,7 @@ class GroupListPage extends StatelessWidget {
           final icon = categoryIcons[cat] ?? Icons.folder_outlined;
           return GlassCard(
             margin: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-            child: ListTile(
+            child: AppGlassListTile(
               leading: CircleAvatar(
                 radius: 20,
                 backgroundColor: cs.primaryContainer,

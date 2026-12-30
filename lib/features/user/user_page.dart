@@ -182,9 +182,9 @@ class _UserPageState extends State<UserPage>
         TextEditingController(text: PreferenceService.getNickname());
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => AppGlassAlertDialog(
         title: const Text('欢迎来到SCP基金会，调查员'),
-        content: TextField(
+        content: AppGlassTextField(
           controller: controller,
           decoration: const InputDecoration(
             hintText: '请输入你的名字',
@@ -213,7 +213,7 @@ class _UserPageState extends State<UserPage>
     final current = PreferenceService.getJob();
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => AppGlassAlertDialog(
         title: Text(
             '欢迎来到SCP基金会，${PreferenceService.getNickname().isEmpty ? '调查员' : PreferenceService.getNickname()}'),
         content: Column(
@@ -257,7 +257,7 @@ class _UserPageState extends State<UserPage>
 
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => AppGlassAlertDialog(
         title: const Text('主题模式'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
@@ -296,7 +296,7 @@ class _UserPageState extends State<UserPage>
     final hasName = nickname.isNotEmpty;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('我的')),
+      appBar: AppGlassAppBar(title: const Text('我的')),
       body: ListView(
         children: [
           // 用户信息卡片
@@ -483,7 +483,7 @@ class _UserPageState extends State<UserPage>
             ],
           ),
         ),
-        ..._recentHistory.map((item) => ListTile(
+        ..._recentHistory.map((item) => AppGlassListTile(
               dense: true,
               title: Text(item['title'] ?? '',
                   maxLines: 1,
@@ -526,7 +526,7 @@ class _UserPageState extends State<UserPage>
 
   Widget _buildMenuItem(IconData icon, String title, VoidCallback onTap,
       {Widget? trailing}) {
-    return ListTile(
+    return AppGlassListTile(
       leading: Icon(icon),
       title: Text(title),
       trailing: trailing ?? const Icon(Icons.chevron_right),

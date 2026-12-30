@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../core/services/database_helper.dart';
 import '../../core/models/scp_like_model.dart';
 import '../detail/detail_page.dart';
+import '../../core/theme/liquid_glass.dart';
 
 /// 已读列表页 — 支持长按多选批量取消已读
 class ReadListPage extends StatefulWidget {
@@ -29,7 +30,7 @@ class _ReadListPageState extends State<ReadListPage> {
     if (DateTime.now().difference(_lastLoad).inSeconds > 2 && !_loading) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _load());
     }
-    if (_loading) return const Center(child: CircularProgressIndicator());
+    if (_loading) return const Center(child: AppGlassCircularProgressIndicator());
     if (_items.isEmpty) {
       return Center(
         child: Column(
@@ -89,10 +90,10 @@ class _ReadListPageState extends State<ReadListPage> {
                     await DatabaseHelper.setUnread(item.link);
                     _load();
                   },
-                  child: ListTile(
+                  child: AppGlassListTile(
                     selected: selected,
                     leading: _selectMode
-                        ? Checkbox(
+                        ? AppGlassCheckbox(
                             value: selected,
                             onChanged: (_) => _toggleSelect(item.link),
                           )
@@ -141,7 +142,7 @@ class _ReadListPageState extends State<ReadListPage> {
     if (_selectedLinks.isEmpty) return;
     final confirm = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => AppGlassAlertDialog(
         title: const Text('批量取消已读'),
         content: Text('确定将选中的 ${_selectedLinks.length} 篇标记为未读？'),
         actions: [

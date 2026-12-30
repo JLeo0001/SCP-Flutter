@@ -5,6 +5,7 @@ import '../../core/services/database_helper.dart';
 import '../../core/services/wikidot_client.dart';
 import '../../core/models/scp_item_model.dart';
 import 'widgets/scp_list_item.dart';
+import '../../core/theme/liquid_glass.dart';
 
 /// 文档列表页 - 对应 DocListActivity.kt
 /// 从本地数据库或 Wikidot 获取 SCP 条目列表
@@ -184,7 +185,7 @@ class _DocListPageState extends State<DocListPage> {
   void _showSeriesFilter() {
     final isCn = widget.saveType == ScpType.saveSeriesCn;
     final maxSeries = isCn ? 5 : 10;
-    showModalBottomSheet(
+    showAppGlassBottomSheet(
       context: context,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(16))),
       builder: (ctx) => SafeArea(
@@ -200,12 +201,12 @@ class _DocListPageState extends State<DocListPage> {
               child: Wrap(
                 spacing: 8, runSpacing: 4,
                 children: [
-                  ChoiceChip(
+                  AppGlassChoiceChip(
                     label: const Text('全部', style: TextStyle(fontSize: 13)),
                     selected: _seriesFilter < 0,
                     onSelected: (_) { setState(() { _seriesFilter = -1; _applySeriesFilter(); }); Navigator.pop(ctx); },
                   ),
-                  ...List.generate(maxSeries, (i) => ChoiceChip(
+                  ...List.generate(maxSeries, (i) => AppGlassChoiceChip(
                     label: Text(_seriesLabels[i], style: const TextStyle(fontSize: 13)),
                     selected: _seriesFilter == i,
                     onSelected: (_) { setState(() { _seriesFilter = i; _applySeriesFilter(); }); Navigator.pop(ctx); },
@@ -229,16 +230,16 @@ class _DocListPageState extends State<DocListPage> {
   Widget build(BuildContext context) {
     final isScpSeries = widget.saveType == ScpType.saveSeries || widget.saveType == ScpType.saveSeriesCn;
     return Scaffold(
-      appBar: AppBar(
+      appBar: AppGlassAppBar(
         title: Text(_seriesFilter >= 0 ? '$_title · ${_seriesLabel}' : _title),
         actions: [
           if (isScpSeries)
-            IconButton(
+            AppGlassIconButton(
               icon: const Icon(Icons.filter_list),
               tooltip: '系列筛选',
               onPressed: _showSeriesFilter,
             ),
-          IconButton(
+          AppGlassIconButton(
             icon: const Icon(Icons.swap_vert),
             tooltip: '逆序',
             onPressed: () => setState(() => _items = _items.reversed.toList()),
@@ -246,7 +247,7 @@ class _DocListPageState extends State<DocListPage> {
         ],
       ),
       body: _loading
-          ? const Center(child: CircularProgressIndicator())
+          ? const Center(child: AppGlassCircularProgressIndicator())
           : _error != null
               ? Center(
                   child: Column(

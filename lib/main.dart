@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'core/services/preference_service.dart';
 import 'core/services/database_helper.dart';
 import 'core/theme/app_theme.dart';
@@ -8,6 +9,8 @@ import 'app.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // 预热液态玻璃着色器，避免首帧回退。
+  await LiquidGlassWidgets.initialize();
   SystemChrome.setPreferredOrientations([
     DeviceOrientation.portraitUp,
     DeviceOrientation.portraitDown,
@@ -27,5 +30,9 @@ void main() async {
     requestStoragePermission();
   }
 
-  runApp(const ScpApp());
+  runApp(LiquidGlassWidgets.wrap(
+    theme: const GlassThemeData.ios27(),
+    brightnessResolver: Theme.maybeBrightnessOf,
+    child: const ScpApp(),
+  ));
 }

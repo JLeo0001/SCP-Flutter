@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../core/backend/backend_service.dart';
 import '../detail/detail_page.dart';
+import '../../core/theme/liquid_glass.dart';
 
 /// 最近更新页
 class FeedPage extends StatefulWidget {
@@ -29,9 +30,9 @@ class _FeedPageState extends State<FeedPage>
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
+      appBar: AppGlassAppBar(
         title: const Text('最近更新'),
-        bottom: TabBar(
+        bottom: AppGlassTabBar(
           controller: _tabController,
           tabs: const [Tab(text: '最新原创'), Tab(text: '最新翻译')],
         ),
@@ -79,7 +80,7 @@ class _FeedTabState extends State<_FeedTab> {
 
   @override
   Widget build(BuildContext context) {
-    if (_loading) return const Center(child: CircularProgressIndicator());
+    if (_loading) return const Center(child: AppGlassCircularProgressIndicator());
     if (_items.isEmpty) {
       return Center(child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
@@ -94,7 +95,7 @@ class _FeedTabState extends State<_FeedTab> {
       onRefresh: _load,
       child: ListView.builder(
         itemCount: _items.length,
-        itemBuilder: (context, i) => ListTile(
+        itemBuilder: (context, i) => AppGlassListTile(
           title: Text(_items[i].title, maxLines: 2, overflow: TextOverflow.ellipsis),
           trailing: const Icon(Icons.chevron_right, size: 18),
           onTap: () => Navigator.push(context,

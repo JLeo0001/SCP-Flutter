@@ -20,6 +20,7 @@ import '../search/search_page.dart';
 import '../user/favorite_list_page.dart';
 import 'reading_settings.dart';
 import 'selection_menu.dart';
+import '../../core/theme/liquid_glass.dart';
 
 /// 详情页 — WebView 渲染 + 完整阅读功能
 class DetailPage extends StatefulWidget {
@@ -1113,7 +1114,7 @@ $content
 
   Future<void> _showToc() async {
     if (_toc.length < 2) return;
-    await showModalBottomSheet<void>(
+    await showAppGlassBottomSheet(
       context: context,
       showDragHandle: true,
       constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.7),
@@ -1141,7 +1142,7 @@ $content
                       final it = _toc[i];
                       final isCur = i == active;
                       final indent = (it.level - 1) * 14.0;
-                      return ListTile(
+                      return AppGlassListTile(
                         dense: true,
                         visualDensity: const VisualDensity(vertical: -1),
                         contentPadding: EdgeInsets.only(left: 16 + indent, right: 16),
@@ -1224,7 +1225,7 @@ $content
   Future<void> _showSettings() async {
     _stopAutoScroll();
 
-    await showModalBottomSheet(
+    await showAppGlassBottomSheet(
       context: context,
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
@@ -1510,16 +1511,16 @@ $content
     final pal = _ReadingPalette.of(PreferenceService.getReadingTheme(), Theme.of(context).brightness);
     return Scaffold(
       backgroundColor: pal.bgColor,
-      appBar: fullScreen ? null : AppBar(
+      appBar: fullScreen ? null : AppGlassAppBar(
         backgroundColor: pal.bgColor,
         foregroundColor: pal.fgColor,
         title: Text(widget.title, maxLines: 1, overflow: TextOverflow.ellipsis),
         actions: [
           if (_toc.length >= 2)
-            IconButton(icon: const Icon(Icons.list_alt, size: 20), tooltip: '目录', onPressed: _showToc),
+            AppGlassIconButton(icon: const Icon(Icons.list_alt, size: 20), tooltip: '目录', onPressed: _showToc),
           if (AiSettingsStore.available(AiSettingsStore.reload()))
-            IconButton(icon: const Icon(Icons.auto_awesome, size: 20), tooltip: 'AI 助手', onPressed: _openAiAssistant),
-          IconButton(icon: const Icon(Icons.settings, size: 20), tooltip: '阅读设置', onPressed: _showSettings),
+            AppGlassIconButton(icon: const Icon(Icons.auto_awesome, size: 20), tooltip: 'AI 助手', onPressed: _openAiAssistant),
+          AppGlassIconButton(icon: const Icon(Icons.settings, size: 20), tooltip: '阅读设置', onPressed: _showSettings),
           PopupMenuButton<String>(
             onSelected: (v) {
               switch (v) {
@@ -1564,7 +1565,7 @@ $content
       ),
       body: _loading
           ? Center(
-              child: CircularProgressIndicator(
+              child: AppGlassCircularProgressIndicator(
                 color: Theme.of(context).brightness == Brightness.dark
                     ? Colors.white70 : null))
           : _detailHtml == null || _detailHtml!.isEmpty
@@ -1688,7 +1689,7 @@ $content
   }
 
   Widget _btn(IconData icon, Color? color, String tooltip, VoidCallback onTap) {
-    return IconButton(
+    return AppGlassIconButton(
       icon: Icon(icon, size: 20, color: color),
       onPressed: onTap, tooltip: tooltip,
       constraints: const BoxConstraints(minWidth: 36, minHeight: 36), padding: EdgeInsets.zero,

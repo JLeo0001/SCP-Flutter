@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../core/services/wikidot_client.dart';
 import '../category/widgets/scp_list_item.dart';
+import '../../core/theme/liquid_glass.dart';
 
 /// 标签结果页
 class TagResultPage extends StatelessWidget {
@@ -10,12 +11,12 @@ class TagResultPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text('标签: $tag')),
+      appBar: AppGlassAppBar(title: Text('标签: $tag')),
       body: FutureBuilder(
         future: WikidotClient.instance.getPagesByTag(tag),
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
-            return const Center(child: CircularProgressIndicator());
+            return const Center(child: AppGlassCircularProgressIndicator());
           }
           final scps = snapshot.data ?? [];
           if (scps.isEmpty) return const Center(child: Text('暂无内容'));

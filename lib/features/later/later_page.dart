@@ -3,6 +3,7 @@ import '../../core/constants.dart';
 import 'like_list_page.dart';
 import 'record_list_page.dart';
 import 'read_list_page.dart';
+import '../../core/theme/liquid_glass.dart';
 
 /// 待读页
 class LaterPage extends StatefulWidget {
@@ -32,9 +33,9 @@ class _LaterPageState extends State<LaterPage>
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
+      appBar: AppGlassAppBar(
         title: const Text('待读'),
-        bottom: TabBar(
+        bottom: AppGlassTabBar(
           controller: _tabController,
           isScrollable: true,
           tabs: const [

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../core/services/database_helper.dart';
 import '../../core/models/scp_like_model.dart';
 import '../detail/detail_page.dart';
+import '../../core/theme/liquid_glass.dart';
 
 /// 收藏列表页 — 支持长按多选批量取消收藏
 class LikeListPage extends StatefulWidget {
@@ -52,7 +53,7 @@ class _LikeListPageState extends State<LikeListPage> {
     if (_selectedLinks.isEmpty) return;
     final confirm = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => AppGlassAlertDialog(
         title: const Text('批量取消收藏'),
         content: Text('确定取消收藏选中的 ${_selectedLinks.length} 项？'),
         actions: [
@@ -76,7 +77,7 @@ class _LikeListPageState extends State<LikeListPage> {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     if (_loading) {
-      return const Center(child: CircularProgressIndicator());
+      return const Center(child: AppGlassCircularProgressIndicator());
     }
     if (_likes.isEmpty) {
       return Center(
@@ -141,10 +142,10 @@ class _LikeListPageState extends State<LikeListPage> {
                     await DatabaseHelper.setLike(like.link, like.title, false);
                     _loadLikes();
                   },
-                  child: ListTile(
+                  child: AppGlassListTile(
                     selected: selected,
                     leading: _selectMode
-                        ? Checkbox(
+                        ? AppGlassCheckbox(
                             value: selected,
                             onChanged: (_) => _toggleSelect(like.link),
                           )

@@ -12,7 +12,7 @@ class StorySettingsPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     return Scaffold(
-      appBar: AppBar(title: const Text('故事与设定')),
+      appBar: AppGlassAppBar(title: const Text('故事与设定')),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
         children: [
@@ -21,7 +21,7 @@ class StorySettingsPage extends StatelessWidget {
               [Category.tales, Category.talesCn, Category.storySeries, Category.storySeriesCn]),
           const SizedBox(height: 8),
           GlassCard(
-            child: ListTile(
+            child: AppGlassListTile(
               contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
               leading: CircleAvatar(
                 backgroundColor: cs.primaryContainer,
@@ -46,7 +46,7 @@ class StorySettingsPage extends StatelessWidget {
   Widget _buildCard(BuildContext context, ColorScheme cs, String label,
       IconData icon, String subtitle, List<int> cats) {
     return GlassCard(
-      child: ListTile(
+      child: AppGlassListTile(
         contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
         leading: CircleAvatar(
           backgroundColor: cs.primaryContainer,

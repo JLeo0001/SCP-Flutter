@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../core/services/database_helper.dart';
 import '../../core/models/scp_item_model.dart';
 import 'widgets/scp_list_item.dart';
+import '../../core/theme/liquid_glass.dart';
 
 /// 分类页 - 对应 CategoryFragment.kt
 class CategoryPage extends StatefulWidget {
@@ -45,7 +46,7 @@ class _CategoryPageState extends State<CategoryPage> {
   @override
   Widget build(BuildContext context) {
     if (_loading) {
-      return const Center(child: CircularProgressIndicator());
+      return const Center(child: AppGlassCircularProgressIndicator());
     }
     return ListView.builder(
       itemCount: _scpList.length,

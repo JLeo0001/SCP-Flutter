@@ -3,6 +3,7 @@ import '../../core/services/database_helper.dart';
 import '../../core/models/scp_record_model.dart';
 import '../../core/constants.dart';
 import '../detail/detail_page.dart';
+import '../../core/theme/liquid_glass.dart';
 
 /// 记录列表页 — 支持长按多选批量删除
 class RecordListPage extends StatefulWidget {
@@ -58,7 +59,7 @@ class _RecordListPageState extends State<RecordListPage> {
     final label = widget.viewListType == SCPConstants.laterType ? '待读' : '历史';
     final confirm = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => AppGlassAlertDialog(
         title: Text('批量删除'),
         content: Text('确定从$label列表中删除选中的 ${_selectedLinks.length} 项？'),
         actions: [
@@ -86,7 +87,7 @@ class _RecordListPageState extends State<RecordListPage> {
     }
     final cs = Theme.of(context).colorScheme;
     if (_loading) {
-      return const Center(child: CircularProgressIndicator());
+      return const Center(child: AppGlassCircularProgressIndicator());
     }
     if (_records.isEmpty) {
       return Center(
@@ -179,10 +180,10 @@ class _RecordListPageState extends State<RecordListPage> {
                     await DatabaseHelper.removeRecord(record.link);
                     _loadRecords();
                   },
-                  child: ListTile(
+                  child: AppGlassListTile(
                     selected: selected,
                     leading: _selectMode
-                        ? Checkbox(
+                        ? AppGlassCheckbox(
                             value: selected,
                             onChanged: (_) => _toggleSelect(record.link),
                           )

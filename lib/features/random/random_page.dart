@@ -43,10 +43,10 @@ class _RandomPageState extends State<RandomPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
+      appBar: AppGlassAppBar(
         title: const Text('随机SCP'),
         actions: [
-          IconButton(
+          AppGlassIconButton(
             icon: const Icon(Icons.shuffle),
             onPressed: _loading ? null : _fetch,
             tooltip: '再来一篇',
@@ -60,7 +60,7 @@ class _RandomPageState extends State<RandomPage> {
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               if (_loading) ...[
-                const CircularProgressIndicator(),
+                const AppGlassCircularProgressIndicator(),
                 const SizedBox(height: 24),
                 const Text('随机挑选中...',
                     style: TextStyle(color: Colors.grey)),
@@ -69,7 +69,7 @@ class _RandomPageState extends State<RandomPage> {
                     size: 48, color: Colors.amber),
                 const SizedBox(height: 24),
                 GlassCard(
-                  child: ListTile(
+                  child: AppGlassListTile(
                     title: Text(_title,
                         style: const TextStyle(
                             fontSize: 18, fontWeight: FontWeight.bold)),

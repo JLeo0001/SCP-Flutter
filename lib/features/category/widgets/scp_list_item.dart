@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../detail/detail_page.dart';
+import '../../../core/theme/liquid_glass.dart';
 
 /// SCP列表项 - 对应 ScpAdapter.kt
 class ScpListItem extends StatelessWidget {
@@ -18,7 +19,7 @@ class ScpListItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ListTile(
+    return AppGlassListTile(
       title: Text(
         title,
         maxLines: 2,

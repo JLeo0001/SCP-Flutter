@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../core/backend/backend_service.dart';
 import '../detail/detail_page.dart';
+import '../../core/theme/liquid_glass.dart';
 
 /// 分类最近更新页（替代原最高评分）
 class TopRatedPage extends StatefulWidget {
@@ -29,9 +30,9 @@ class _TopRatedPageState extends State<TopRatedPage>
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
+      appBar: AppGlassAppBar(
         title: const Text('最高评分'),
-        bottom: TabBar(
+        bottom: AppGlassTabBar(
           controller: _tabController,
           isScrollable: true,
           tabs: const [
@@ -87,7 +88,7 @@ class _ListTabState extends State<_ListTab> {
 
   @override
   Widget build(BuildContext context) {
-    if (_loading) return const Center(child: CircularProgressIndicator());
+    if (_loading) return const Center(child: AppGlassCircularProgressIndicator());
     if (_items.isEmpty) {
       return Center(child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
@@ -102,7 +103,7 @@ class _ListTabState extends State<_ListTab> {
       onRefresh: _load,
       child: ListView.builder(
         itemCount: _items.length,
-        itemBuilder: (context, i) => ListTile(
+        itemBuilder: (context, i) => AppGlassListTile(
           title: Text(_items[i].title, maxLines: 2, overflow: TextOverflow.ellipsis),
           subtitle: _items[i].rating.isNotEmpty
               ? Row(children: [const Icon(Icons.star, size: 14, color: Colors.amber), Text(' ${_items[i].rating}')])

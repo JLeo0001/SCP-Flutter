@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../core/services/database_helper.dart';
 import '../../core/models/draft_model.dart';
 import 'draft_edit_page.dart';
+import '../../core/theme/liquid_glass.dart';
 
 /// 草稿列表页 — 增强版
 class DraftListPage extends StatefulWidget {
@@ -92,7 +93,7 @@ class _DraftListPageState extends State<DraftListPage> {
     if (_selectedIds.isEmpty) return;
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => AppGlassAlertDialog(
         title: const Text('确认删除'),
         content: Text('确定删除选中的 ${_selectedIds.length} 篇草稿？'),
         actions: [
@@ -119,7 +120,7 @@ class _DraftListPageState extends State<DraftListPage> {
   }
 
   void _showSortMenu() {
-    showModalBottomSheet(
+    showAppGlassBottomSheet(
       context: context,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
@@ -145,7 +146,7 @@ class _DraftListPageState extends State<DraftListPage> {
 
   Widget _sortOption(BuildContext ctx, String label, _SortMode mode, IconData icon) {
     final active = _sortMode == mode;
-    return ListTile(
+    return AppGlassListTile(
       leading: Icon(icon, color: active ? Theme.of(ctx).colorScheme.primary : null),
       title: Text(label, style: TextStyle(
         fontWeight: active ? FontWeight.w600 : null,
@@ -168,9 +169,9 @@ class _DraftListPageState extends State<DraftListPage> {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     return Scaffold(
-      appBar: AppBar(
+      appBar: AppGlassAppBar(
         title: _searching
-            ? TextField(
+            ? AppGlassTextField(
                 controller: _searchController,
                 autofocus: true,
                 decoration: const InputDecoration(
@@ -182,12 +183,12 @@ class _DraftListPageState extends State<DraftListPage> {
             : Text(_selectMode ? '已选 ${_selectedIds.length} 项' : '草稿箱'),
         actions: [
           if (_selectMode) ...[
-            IconButton(
+            AppGlassIconButton(
               icon: const Icon(Icons.delete, color: Colors.red),
               tooltip: '批量删除',
               onPressed: _batchDelete,
             ),
-            IconButton(
+            AppGlassIconButton(
               icon: const Icon(Icons.close),
               tooltip: '取消选择',
               onPressed: () => setState(() {
@@ -196,17 +197,17 @@ class _DraftListPageState extends State<DraftListPage> {
               }),
             ),
           ] else ...[
-            IconButton(
+            AppGlassIconButton(
               icon: const Icon(Icons.search),
               tooltip: '搜索',
               onPressed: () => setState(() => _searching = !_searching),
             ),
-            IconButton(
+            AppGlassIconButton(
               icon: const Icon(Icons.sort),
               tooltip: '排序',
               onPressed: _showSortMenu,
             ),
-            IconButton(
+            AppGlassIconButton(
               icon: const Icon(Icons.add),
               tooltip: '新建草稿',
               onPressed: () {
@@ -222,7 +223,7 @@ class _DraftListPageState extends State<DraftListPage> {
         ],
       ),
       body: _loading
-          ? const Center(child: CircularProgressIndicator())
+          ? const Center(child: AppGlassCircularProgressIndicator())
           : _filtered.isEmpty
               ? Center(
                   child: Column(
@@ -290,7 +291,7 @@ class _DraftListPageState extends State<DraftListPage> {
                           _deleteDraft(draft.draftId);
                           _snack('草稿已删除');
                         },
-                        child: ListTile(
+                        child: AppGlassListTile(
                           selected: selected,
                           leading: CircleAvatar(
                             backgroundColor: cs.primaryContainer,
@@ -358,7 +359,7 @@ class _DraftListPageState extends State<DraftListPage> {
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               if (_selectMode)
-                                Checkbox(
+                                AppGlassCheckbox(
                                   value: selected,
                                   onChanged: (v) {
                                     setState(() {

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'tag_detail_page.dart';
+import '../../core/theme/liquid_glass.dart';
 
 /// 标签云页面（手动输入标签名跳转）
 class TagCloudPage extends StatefulWidget {
@@ -21,7 +22,7 @@ class _TagCloudPageState extends State<TagCloudPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('标签搜索')),
+      appBar: AppGlassAppBar(title: const Text('标签搜索')),
       body: Padding(
         padding: const EdgeInsets.all(24),
         child: Column(
@@ -34,7 +35,7 @@ class _TagCloudPageState extends State<TagCloudPage> {
               style: TextStyle(fontSize: 16, color: Colors.grey),
             ),
             const SizedBox(height: 24),
-            TextField(
+            AppGlassTextField(
               controller: _controller,
               decoration: InputDecoration(
                 hintText: '例如: keter、euclid、tale',

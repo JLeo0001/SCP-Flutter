@@ -14,7 +14,8 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  FLUTTER_VERSION: '3.27.x'
+  # liquid_glass_widgets ^1.35.0 要求 Flutter >= 3.41；低于此版本 flutter pub get 会失败
+  FLUTTER_VERSION: '3.41.x'
 
 jobs:
   # ── 版本检测 ──
