@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../detail/detail_page.dart';
+import '../../core/theme/liquid_glass.dart';
 
 /// 图书馆 — 分类子菜单页
 /// 所有分类条目均为 Wikidot 在线列表页
@@ -16,7 +17,7 @@ class LibraryPage extends StatelessWidget {
         itemCount: _data.length,
         itemBuilder: (_, i) {
           final s = _data[i];
-          return Card(
+          return GlassCard(
             margin: const EdgeInsets.symmetric(vertical: 4),
             child: ListTile(
               leading: CircleAvatar(

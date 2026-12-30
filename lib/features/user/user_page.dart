@@ -15,6 +15,7 @@ import '../../core/utils/route_observer.dart';
 import '../../core/constants.dart';
 import '../ai/ai_settings_page.dart';
 import '../detail/detail_page.dart';
+import '../../core/theme/liquid_glass.dart';
 
 /// 用户页 — 对应 UserFragment.kt
 class UserPage extends StatefulWidget {
@@ -365,7 +366,7 @@ class _UserPageState extends State<UserPage>
 
   Widget _buildUserCard(
       ColorScheme cs, String nickname, String job, bool hasName) {
-    return Card(
+    return GlassCard(
       margin: const EdgeInsets.all(16),
       child: Padding(
         padding: const EdgeInsets.all(16),

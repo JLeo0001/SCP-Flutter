@@ -3,6 +3,7 @@ import '../../core/constants.dart';
 import '../category/group_list_page.dart';
 import '../category/doc_list_page.dart';
 import '../detail/detail_page.dart';
+import '../../core/theme/liquid_glass.dart';
 
 /// 背景资料 — 二级分类页
 class BackgroundInfoPage extends StatelessWidget {
@@ -33,7 +34,7 @@ class BackgroundInfoPage extends StatelessWidget {
 
   Widget _dbCard(BuildContext context, ColorScheme cs, String label,
       IconData icon, String subtitle, List<int> cats) {
-    return Card(
+    return GlassCard(
       margin: const EdgeInsets.symmetric(vertical: 3),
       child: ListTile(
         leading: CircleAvatar(
@@ -55,7 +56,7 @@ class BackgroundInfoPage extends StatelessWidget {
 
   Widget _dbCard2(BuildContext context, ColorScheme cs, String label,
       IconData icon, String subtitle, int scpType) {
-    return Card(
+    return GlassCard(
       margin: const EdgeInsets.symmetric(vertical: 3),
       child: ListTile(
         leading: CircleAvatar(
@@ -75,7 +76,7 @@ class BackgroundInfoPage extends StatelessWidget {
   }
 
   Widget _wikidotCard(BuildContext context, ColorScheme cs, _WikidotRef s) {
-    return Card(
+    return GlassCard(
       margin: const EdgeInsets.symmetric(vertical: 3),
       child: ListTile(
         leading: CircleAvatar(

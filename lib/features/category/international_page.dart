@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../core/services/database_helper.dart';
 import '../../core/models/scp_item_model.dart';
 import 'doc_list_page.dart';
+import '../../core/theme/liquid_glass.dart';
 
 /// 国家代码 → 图标文件映射
 const _countryIconMap = <String, String>{
@@ -94,7 +95,7 @@ class _InternationalPageState extends State<InternationalPage> {
   Widget _buildCountryCard(_CountryGroup group) {
     final cs = Theme.of(context).colorScheme;
     final iconFile = _countryIconMap[group.rawName];
-    return Card(
+    return GlassCard(
       margin: const EdgeInsets.only(bottom: 8),
       child: InkWell(
         onTap: () => Navigator.push(

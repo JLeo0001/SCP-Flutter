@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../../core/models/favorite_model.dart';
 import '../../core/services/preference_service.dart';
+import '../../core/theme/liquid_glass.dart';
 
 /// 自由收藏页 — 每条收藏独立成框,框内文字可选取
 class FavoriteListPage extends StatefulWidget {
@@ -137,7 +138,7 @@ class _FavoriteListPageState extends State<FavoriteListPage> {
         child: const Icon(Icons.delete, color: Colors.white),
       ),
       onDismissed: (_) => _removeAt(index),
-      child: Card(
+      child: GlassCard(
         margin: const EdgeInsets.symmetric(vertical: 5),
         elevation: 0,
         shape: RoundedRectangleBorder(

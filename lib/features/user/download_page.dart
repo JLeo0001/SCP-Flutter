@@ -7,6 +7,7 @@ import '../../core/services/database_helper.dart';
 import '../../core/services/offline_content_db.dart';
 import '../../core/services/preference_service.dart';
 import '../../core/services/category_map.dart' show typeNames;
+import '../../core/theme/liquid_glass.dart';
 
 /// 下载/数据管理页 — 离线内容库管理
 class DownloadPage extends StatefulWidget {
@@ -250,7 +251,7 @@ class _DownloadPageState extends State<DownloadPage> {
         padding: const EdgeInsets.all(16),
         children: [
           // ═══ 离线内容库 ═══
-          Card(
+          GlassCard(
             color: _offlineLoaded ? cs.primaryContainer.withValues(alpha: 0.3) : null,
             child: Padding(
               padding: const EdgeInsets.all(16),
@@ -336,7 +337,7 @@ class _DownloadPageState extends State<DownloadPage> {
           const SizedBox(height: 16),
 
           // ═══ 目录更新 ═══
-          Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(
+          GlassCard(child: Padding(padding: const EdgeInsets.all(16), child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(children: [

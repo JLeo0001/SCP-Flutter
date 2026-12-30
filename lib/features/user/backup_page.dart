@@ -5,6 +5,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/services/backup_service.dart';
+import '../../core/theme/liquid_glass.dart';
 
 /// 数据备份与恢复页
 class BackupPage extends StatefulWidget {
@@ -226,7 +227,7 @@ class _BackupPageState extends State<BackupPage> {
                   fontWeight: FontWeight.w600,
                   color: cs.onSurface.withValues(alpha: 0.6))),
           const SizedBox(height: 4),
-          Card(
+          GlassCard(
             child: Column(children: [
               _check('偏好与阅读设置', _prefs, (v) => _prefs = v,
                   sub: '字体/主题/阅读设置/用户信息等'),
@@ -259,7 +260,7 @@ class _BackupPageState extends State<BackupPage> {
                   fontWeight: FontWeight.w600,
                   color: cs.onSurface.withValues(alpha: 0.6))),
           const SizedBox(height: 4),
-          Card(
+          GlassCard(
             child: SwitchListTile(
               value: _merge,
               title: const Text('恢复时合并现有数据'),

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:package_info_plus/package_info_plus.dart';
+import '../../core/theme/liquid_glass.dart';
 
 /// 关于页
 class AboutPage extends StatefulWidget {
@@ -74,7 +75,7 @@ class _AboutPageState extends State<AboutPage> {
           ),
           const SizedBox(height: 32),
           // 说明
-          Card(
+          GlassCard(
             child: Padding(
               padding: const EdgeInsets.all(16),
               child: Text(
@@ -94,7 +95,7 @@ class _AboutPageState extends State<AboutPage> {
             padding: const EdgeInsets.only(left: 4, bottom: 8),
             child: Text('致谢', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: cs.onSurface.withValues(alpha: 0.6))),
           ),
-          Card(
+          GlassCard(
             child: InkWell(
               borderRadius: BorderRadius.circular(12),
               onTap: () => _openUrl('https://github.com/zhufree/SCP-Android'),
@@ -123,7 +124,7 @@ class _AboutPageState extends State<AboutPage> {
           ),
           const SizedBox(height: 24),
           // 版权
-          Card(
+          GlassCard(
             child: Padding(
               padding: const EdgeInsets.all(16),
               child: Column(
@@ -153,7 +154,7 @@ class _AboutPageState extends State<AboutPage> {
   }
 
   Widget _buildLink(BuildContext context, ColorScheme cs, String title, IconData icon, VoidCallback onTap) {
-    return Card(
+    return GlassCard(
       margin: const EdgeInsets.symmetric(vertical: 3),
       child: ListTile(
         leading: Icon(icon, size: 20, color: cs.primary),

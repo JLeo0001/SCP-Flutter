@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../core/services/database_helper.dart';
 import '../detail/detail_page.dart';
+import '../../core/theme/liquid_glass.dart';
 
 /// 随机SCP页 — 从本地数据库随机选一篇
 class RandomPage extends StatefulWidget {
@@ -67,7 +68,7 @@ class _RandomPageState extends State<RandomPage> {
                 const Icon(Icons.auto_awesome,
                     size: 48, color: Colors.amber),
                 const SizedBox(height: 24),
-                Card(
+                GlassCard(
                   child: ListTile(
                     title: Text(_title,
                         style: const TextStyle(

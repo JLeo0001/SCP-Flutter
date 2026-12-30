@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/ai/ai_models.dart';
 import '../../core/ai/ai_service.dart';
+import '../../core/theme/liquid_glass.dart';
 
 /// AI 设置主页 —— 总开关 / 供应商 / 功能 / 阅读上下文
 class AiSettingsPage extends StatefulWidget {
@@ -271,7 +272,7 @@ Widget _sectionHeader(BuildContext context, String title,
 Widget _hintCard(
     BuildContext context, IconData icon, String title, String body) {
   final cs = Theme.of(context).colorScheme;
-  return Card(
+  return GlassCard(
     margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
     child: Padding(
       padding: const EdgeInsets.all(14),

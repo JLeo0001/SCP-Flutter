@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../../core/models/feed_model.dart';
 import '../../detail/detail_page.dart';
+import '../../../core/theme/liquid_glass.dart';
 
 /// Feed通用列表项 - 对应 FeedAdapter.kt
 class FeedListItem extends StatelessWidget {
@@ -10,7 +11,7 @@ class FeedListItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Card(
+    return GlassCard(
       margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
       child: ListTile(
         title: Text(feed.title,

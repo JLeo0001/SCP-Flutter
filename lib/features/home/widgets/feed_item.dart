@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../../core/models/feed_model.dart';
 import '../../detail/detail_page.dart';
+import '../../../core/theme/liquid_glass.dart';
 
 /// Feed 卡片 — 圆角卡片 + 图标前缀 + 时间戳
 class FeedItem extends StatelessWidget {
@@ -11,7 +12,7 @@ class FeedItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    return Card(
+    return GlassCard(
       margin: const EdgeInsets.only(bottom: 6),
       child: InkWell(
         onTap: () => Navigator.push(

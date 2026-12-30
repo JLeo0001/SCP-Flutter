@@ -11,8 +11,8 @@ import 'package:flutter/material.dart';
 ///   - 令牌：surface / track / accent / frostCenter / frostEdge / text / textMuted / well
 ///   - 材质：liquid（清透、暗页带 1px 白边）、frosted（磨砂 10px）、hybrid（磨砂 + 更亮边缘）、clear
 ///   - 组件：GlassCard、GlassButton、GlassTabs、GlassTabBar、GlassSwitch、GlassCheckbox
-/// 渲染用 BackdropFilter + 色调层 + 边缘高光 + 弹性按压动画实现；
-/// 未包含 WebGL2 的实时折射 / 虹散（dispersive）管线。
+/// 渲染用分层色调、渐变高光、边缘高光与弹性按压动画实现；
+/// 为保证滚动/转场时稳定，不使用 BackdropFilter 实时模糊，也未包含 WebGL2 的折射 / 虹散管线。
 
 // ─────────────────────────── Tokens ───────────────────────────
 
@@ -170,9 +170,26 @@ ThemeData buildLiquidGlassTheme(ColorScheme cs, Brightness brightness) {
       centerTitle: true,
       elevation: 0,
       scrolledUnderElevation: 0,
-      backgroundColor: Colors.transparent,
+      backgroundColor: dark
+          ? t.frostCenter.withValues(alpha: 0.62)
+          : Colors.white.withValues(alpha: 0.55),
       surfaceTintColor: Colors.transparent,
       foregroundColor: t.text,
+      shape: Border(bottom: BorderSide(color: rim)),
+    ),
+    drawerTheme: DrawerThemeData(
+      backgroundColor: frostPanel,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.horizontal(left: Radius.circular(28)),
+      ),
+    ),
+    tabBarTheme: TabBarTheme(
+      labelColor: t.accent,
+      unselectedLabelColor: t.textMuted,
+      indicatorColor: t.accent,
+      dividerColor: Colors.transparent,
     ),
     cardTheme: CardThemeData(
       elevation: 0,
@@ -265,52 +282,114 @@ ThemeData buildLiquidGlassTheme(ColorScheme cs, Brightness brightness) {
       overlayColor: t.accent.withValues(alpha: 0.12),
       trackHeight: 6,
     ),
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(
+        backgroundColor: t.accent,
+        foregroundColor: Colors.white,
+        elevation: 0,
+        shape: const StadiumBorder(),
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+      ),
+    ),
+    elevatedButtonTheme: ElevatedButtonThemeData(
+      style: ElevatedButton.styleFrom(
+        backgroundColor: t.frostCenter,
+        foregroundColor: t.text,
+        elevation: 0,
+        shadowColor: Colors.transparent,
+        side: BorderSide(color: rim),
+        shape: const StadiumBorder(),
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+      ),
+    ),
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: OutlinedButton.styleFrom(
+        foregroundColor: t.text,
+        side: BorderSide(color: rim),
+        shape: const StadiumBorder(),
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+      ),
+    ),
+    textButtonTheme: TextButtonThemeData(
+      style: TextButton.styleFrom(
+        foregroundColor: t.accent,
+        shape: const StadiumBorder(),
+      ),
+    ),
+    iconButtonTheme: IconButtonThemeData(
+      style: IconButton.styleFrom(foregroundColor: t.text),
+    ),
+    floatingActionButtonTheme: FloatingActionButtonThemeData(
+      backgroundColor: t.accent,
+      foregroundColor: Colors.white,
+      elevation: 0,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+    ),
+    chipTheme: ChipThemeData(
+      backgroundColor: dark
+          ? Colors.white.withValues(alpha: 0.10)
+          : Colors.white.withValues(alpha: 0.55),
+      side: BorderSide(color: rim),
+      shape: const StadiumBorder(),
+      labelStyle: TextStyle(color: t.text, fontSize: 13),
+      secondaryLabelStyle: TextStyle(color: t.text, fontSize: 13),
+      selectedColor: t.accent.withValues(alpha: 0.22),
+      checkmarkColor: t.accent,
+    ),
+    popupMenuTheme: PopupMenuThemeData(
+      color: frostPanel,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: BorderSide(color: rim),
+      ),
+      textStyle: TextStyle(color: t.text, fontSize: 15),
+    ),
+    tooltipTheme: TooltipThemeData(
+      decoration: BoxDecoration(
+        color: frostPanel,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: rim),
+      ),
+      textStyle: TextStyle(color: t.text, fontSize: 12),
+    ),
+    radioTheme: RadioThemeData(
+      fillColor: WidgetStateProperty.resolveWith<Color?>((states) {
+        return states.contains(WidgetState.selected) ? t.accent : t.textMuted;
+      }),
+    ),
+    listTileTheme: ListTileThemeData(
+      textColor: t.text,
+      iconColor: t.textMuted,
+      selectedColor: t.accent,
+      selectedTileColor: t.accent.withValues(alpha: 0.12),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+    ),
+    progressIndicatorTheme: ProgressIndicatorThemeData(
+      color: t.accent,
+      linearTrackColor: t.track,
+      circularTrackColor: t.track,
+    ),
+    navigationBarTheme: NavigationBarThemeData(
+      backgroundColor: Colors.transparent,
+      elevation: 0,
+      surfaceTintColor: Colors.transparent,
+      indicatorShape: const StadiumBorder(),
+      labelTextStyle: WidgetStatePropertyAll<TextStyle>(
+        TextStyle(fontSize: 12, color: t.textMuted),
+      ),
+    ),
   );
 }
 
 // ─────────────────────────── Backdrop ───────────────────────────
 
 /// 玻璃主题的页面背景：以令牌 surface 为底，叠加低频的 accent / frost 色团。
-class LiquidGlassBackdrop extends StatefulWidget {
+class LiquidGlassBackdrop extends StatelessWidget {
   const LiquidGlassBackdrop({super.key, required this.child});
 
   final Widget child;
-
-  @override
-  State<LiquidGlassBackdrop> createState() => _LiquidGlassBackdropState();
-}
-
-class _LiquidGlassBackdropState extends State<LiquidGlassBackdrop>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller;
-  bool _reduceMotion = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: const Duration(seconds: 30),
-    );
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-    if (_reduceMotion) {
-      _controller.stop();
-      _controller.value = 0.3;
-    } else if (!_controller.isAnimating) {
-      _controller.repeat();
-    }
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -318,13 +397,11 @@ class _LiquidGlassBackdropState extends State<LiquidGlassBackdrop>
     return Stack(
       fit: StackFit.expand,
       children: [
+        // 静态背景：不再逐帧重绘，避免与滚动/转场叠加重排导致闪烁。
         RepaintBoundary(
-          child: AnimatedBuilder(
-            animation: _controller,
-            builder: (context, _) => CustomPaint(
-              painter: _GlassBackdropPainter(t: _controller.value, tokens: t),
-              child: const SizedBox.expand(),
-            ),
+          child: CustomPaint(
+            painter: _GlassBackdropPainter(t: 0.22, tokens: t),
+            child: const SizedBox.expand(),
           ),
         ),
         widget.child,
@@ -460,7 +537,6 @@ class _GlassSurfaceState extends State<GlassSurface> {
     final style = widget.style;
     final amount = widget.tintAmount.clamp(0.0, 1.0).toDouble();
 
-    double sigma;
     Color fill;
     Color rimTop;
     Color rimBottom;
@@ -468,7 +544,6 @@ class _GlassSurfaceState extends State<GlassSurface> {
 
     switch (style) {
       case GlassSurfaceStyle.liquid:
-        sigma = widget.blur ?? 3;
         final base = widget.tintColor ?? (dark ? const Color(0xFF282828) : Colors.white);
         fill = base.withValues(alpha: widget.tintColor != null ? 0.72 : (dark ? 0.62 : 0.85));
         rimTop = dark
@@ -492,7 +567,6 @@ class _GlassSurfaceState extends State<GlassSurface> {
         break;
       case GlassSurfaceStyle.frosted:
       case GlassSurfaceStyle.hybrid:
-        sigma = widget.blur ?? 10;
         final base = widget.tintColor ?? t.frostCenter;
         fill = base.withValues(alpha: dark ? 0.30 + 0.45 * amount : 0.30 + 0.42 * amount);
         final boost = style == GlassSurfaceStyle.hybrid ? 1.35 : 1.0;
@@ -509,7 +583,6 @@ class _GlassSurfaceState extends State<GlassSurface> {
         ];
         break;
       case GlassSurfaceStyle.clear:
-        sigma = widget.blur ?? 0;
         final base = widget.tintColor ?? Colors.white;
         fill = base.withValues(alpha: (widget.tintColor != null ? 0.20 : 0.05) * amount);
         rimTop = Colors.white.withValues(alpha: dark ? 0.34 : 0.6);
@@ -546,14 +619,33 @@ class _GlassSurfaceState extends State<GlassSurface> {
         child: Stack(
           children: [
             Positioned.fill(
-              child: BackdropFilter(
-                filter: ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
-                child: ColoredBox(color: fill),
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: fill,
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      Color.lerp(fill, Colors.white, dark ? 0.08 : 0.12) ?? fill,
+                      fill,
+                      Color.lerp(fill, Colors.black, dark ? 0.10 : 0.04) ?? fill,
+                    ],
+                  ),
+                ),
               ),
             ),
             Positioned.fill(
               child: IgnorePointer(
                 child: DecoratedBox(decoration: BoxDecoration(gradient: sheen)),
+              ),
+            ),
+            Positioned.fill(
+              child: IgnorePointer(
+                child: AnimatedOpacity(
+                  opacity: _pressed ? 0.14 : 0.0,
+                  duration: reduce ? Duration.zero : const Duration(milliseconds: 140),
+                  child: const ColoredBox(color: Colors.white),
+                ),
               ),
             ),
             CustomPaint(
@@ -641,9 +733,12 @@ class GlassCard extends StatelessWidget {
     this.radius = 28,
     this.tintColor,
     this.tintAmount = 0.5,
-    this.padding = const EdgeInsets.all(16),
-    this.margin,
+    this.padding = EdgeInsets.zero,
+    this.margin = const EdgeInsets.all(4),
     this.onTap,
+    this.color,
+    this.elevation,
+    this.shape,
   });
 
   final Widget child;
@@ -655,12 +750,27 @@ class GlassCard extends StatelessWidget {
   final EdgeInsetsGeometry? margin;
   final VoidCallback? onTap;
 
+  /// 与 Card 兼容：非玻璃主题下原样传给 Card；玻璃主题下作为色调色。
+  final Color? color;
+  final double? elevation;
+  final ShapeBorder? shape;
+
   @override
   Widget build(BuildContext context) {
+    final glass = context.liquidGlass;
+    if (!glass.enabled) {
+      return Card(
+        margin: margin,
+        color: color,
+        elevation: elevation ?? 1,
+        shape: shape,
+        child: child,
+      );
+    }
     return GlassSurface(
       style: style,
       radius: radius,
-      tintColor: tintColor,
+      tintColor: color ?? tintColor,
       tintAmount: tintAmount,
       padding: padding,
       margin: margin,

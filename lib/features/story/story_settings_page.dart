@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../core/constants.dart';
 import '../category/group_list_page.dart';
 import 'background_info_page.dart';
+import '../../core/theme/liquid_glass.dart';
 
 /// 故事与设定 — 二级分类页
 class StorySettingsPage extends StatelessWidget {
@@ -19,7 +20,7 @@ class StorySettingsPage extends StatelessWidget {
               '基金会故事 · CN原创故事 · 故事系列 · CN故事系列',
               [Category.tales, Category.talesCn, Category.storySeries, Category.storySeriesCn]),
           const SizedBox(height: 8),
-          Card(
+          GlassCard(
             child: ListTile(
               contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
               leading: CircleAvatar(
@@ -44,7 +45,7 @@ class StorySettingsPage extends StatelessWidget {
 
   Widget _buildCard(BuildContext context, ColorScheme cs, String label,
       IconData icon, String subtitle, List<int> cats) {
-    return Card(
+    return GlassCard(
       child: ListTile(
         contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
         leading: CircleAvatar(

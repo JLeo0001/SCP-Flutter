@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../core/constants.dart';
 import '../../core/services/category_map.dart';
 import 'doc_list_page.dart';
+import '../../core/theme/liquid_glass.dart';
 
 /// 入口类型 → 自定义图标资产
 const _entryIcons = <int, String>{
@@ -37,7 +38,7 @@ class GroupListPage extends StatelessWidget {
           final cat = cats[i];
           final name = categoryNames[cat] ?? '其他';
           final icon = categoryIcons[cat] ?? Icons.folder_outlined;
-          return Card(
+          return GlassCard(
             margin: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
             child: ListTile(
               leading: CircleAvatar(
