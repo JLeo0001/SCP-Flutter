@@ -250,18 +250,19 @@ class _UserPageState extends State<UserPage>
     }
   }
 
-  void _showThemeDialog() {
+  /// 外观模式：跟随系统 / 日间 / 夜间（与主题样式分开）
+  void _showAppearanceDialog() {
     final current = AppTheme.currentTheme;
-    final options = ['跟随系统', '日间模式', '夜间模式', '液态玻璃'];
-    final icons = [Icons.brightness_auto, Icons.light_mode, Icons.dark_mode, Icons.lens_blur];
+    final options = ['跟随系统', '日间模式', '夜间模式'];
+    final icons = [Icons.brightness_auto, Icons.light_mode, Icons.dark_mode];
 
     showDialog(
       context: context,
       builder: (ctx) => AppGlassAlertDialog(
-        title: const Text('主题模式'),
+        title: const Text('外观模式'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
-          children: List.generate(4, (i) {
+          children: List.generate(3, (i) {
             return RadioListTile<int>(
               title: Row(children: [
                 Icon(icons[i], size: 20),
@@ -275,7 +276,45 @@ class _UserPageState extends State<UserPage>
                 Navigator.pop(ctx);
                 ScaffoldMessenger.of(context).showSnackBar(
                   const SnackBar(
-                    content: Text('主题已切换'),
+                    content: Text('外观模式已切换'),
+                    duration: Duration(milliseconds: 800),
+                  ),
+                );
+              },
+            );
+          }),
+        ),
+      ),
+    );
+  }
+
+  /// 主题样式：默认主题 / 液态玻璃（与明暗无关）
+  void _showThemeStyleDialog() {
+    final current = AppTheme.currentStyle;
+    final options = ['默认主题', '液态玻璃'];
+    final icons = [Icons.palette_outlined, Icons.lens_blur];
+
+    showDialog(
+      context: context,
+      builder: (ctx) => AppGlassAlertDialog(
+        title: const Text('主题样式'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: List.generate(2, (i) {
+            return RadioListTile<int>(
+              title: Row(children: [
+                Icon(icons[i], size: 20),
+                const SizedBox(width: 12),
+                Text(options[i]),
+              ]),
+              value: i,
+              groupValue: current,
+              onChanged: (v) {
+                AppTheme.setThemeStyle(v!);
+                Navigator.pop(ctx);
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('主题样式已切换'),
                     duration: Duration(milliseconds: 800),
                   ),
                 );
@@ -336,8 +375,14 @@ class _UserPageState extends State<UserPage>
           ),
           _buildMenuItem(
             _themeIcon(),
-            _themeLabel(),
-            _showThemeDialog,
+            '外观模式 · ${AppTheme.appearanceLabel}',
+            _showAppearanceDialog,
+            trailing: const Icon(Icons.chevron_right),
+          ),
+          _buildMenuItem(
+            AppTheme.isLiquidGlass ? Icons.lens_blur : Icons.palette_outlined,
+            '主题样式 · ${AppTheme.styleLabel}',
+            _showThemeStyleDialog,
             trailing: const Icon(Icons.chevron_right),
           ),
           _buildMenuItem(Icons.info_outline, '关于', () {
@@ -508,8 +553,6 @@ class _UserPageState extends State<UserPage>
         return '日间模式';
       case ThemeModeOption.dark:
         return '夜间模式';
-      case ThemeModeOption.liquidGlass:
-        return '液态玻璃';
       default:
         return '跟随系统';
     }
@@ -519,7 +562,6 @@ class _UserPageState extends State<UserPage>
     switch (AppTheme.currentTheme) {
       case ThemeModeOption.light: return Icons.light_mode;
       case ThemeModeOption.dark:  return Icons.dark_mode;
-      case ThemeModeOption.liquidGlass: return Icons.lens_blur;
       default:                    return Icons.brightness_auto;
     }
   }

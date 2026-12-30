@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'shadcn_shell.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart' as lg;
 
 /// Liquid Glass UI 的 Flutter 版实现。
@@ -165,6 +166,7 @@ ThemeData buildLiquidGlassTheme(ColorScheme cs, Brightness brightness) {
     useMaterial3: true,
     brightness: brightness,
     colorScheme: scheme,
+    pageTransitionsTheme: appPageTransitionsTheme,
     extensions: <ThemeExtension<dynamic>>[glass],
     scaffoldBackgroundColor: Colors.transparent,
     appBarTheme: AppBarTheme(

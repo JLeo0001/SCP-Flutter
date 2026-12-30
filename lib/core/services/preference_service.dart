@@ -10,6 +10,20 @@ class PreferenceService {
     if (!_initialized) {
       _prefs = await SharedPreferences.getInstance();
       _initialized = true;
+      _migrateThemeSettings();
+    }
+  }
+
+  /// 旧版本把「液态玻璃」存成了 currentTheme = 3。
+  /// 现在拆成两项：currentTheme（0 跟随系统 / 1 日间 / 2 夜间）+ theme_style（0 默认 / 1 液态玻璃）。
+  static void _migrateThemeSettings() {
+    if (_prefs.containsKey('theme_style')) return;
+    final legacy = _prefs.getInt('currentTheme') ?? 0;
+    if (legacy == 3) {
+      _prefs.setInt('currentTheme', 0);
+      _prefs.setInt('theme_style', 1);
+    } else {
+      _prefs.setInt('theme_style', 0);
     }
   }
 
@@ -134,6 +148,10 @@ class PreferenceService {
 
   static int getCurrentTheme() => _prefs.getInt('currentTheme') ?? 0;
   static void setCurrentTheme(int v) => _prefs.setInt('currentTheme', v);
+
+  /// 主题样式：0 = 默认（Material），1 = 液态玻璃。与日间/夜间/跟随系统相互独立。
+  static int getThemeStyle() => _prefs.getInt('theme_style') ?? 0;
+  static void setThemeStyle(int v) => _prefs.setInt('theme_style', v);
 
   static int getPoint() => _prefs.getInt('point') ?? 0;
   static void addPoints(int p) => _prefs.setInt('point', getPoint() + p);

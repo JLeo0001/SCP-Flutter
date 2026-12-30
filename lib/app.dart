@@ -3,6 +3,7 @@ import 'package:dynamic_color/dynamic_color.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart' as lg;
 import 'core/theme/app_theme.dart';
 import 'core/theme/liquid_glass.dart';
+import 'core/theme/shadcn_shell.dart';
 import 'core/backend/backend_service.dart';
 import 'core/utils/route_observer.dart';
 import 'features/home/home_page.dart';
@@ -49,8 +50,7 @@ class _ScpAppState extends State<ScpApp> with WidgetsBindingObserver {
 
   @override
   void didChangePlatformBrightness() {
-    if (AppTheme.currentTheme == ThemeModeOption.system ||
-        AppTheme.currentTheme == ThemeModeOption.liquidGlass) {
+    if (AppTheme.currentTheme == ThemeModeOption.system) {
       setState(() => _themeTick++);
     }
   }
@@ -113,8 +113,9 @@ class _ThemeApp extends StatelessWidget {
       themeMode: _resolveThemeMode(),
       // 液态玻璃背景放在 Navigator 之上，所有 push 出来的页面都能透出同一张背景。
       builder: (context, child) {
-        if (!AppTheme.isLiquidGlass) return child ?? const SizedBox.shrink();
-        return LiquidGlassBackdrop(child: child ?? const SizedBox.shrink());
+        final content = AppShadShell(child: child ?? const SizedBox.shrink());
+        if (!AppTheme.isLiquidGlass) return content;
+        return LiquidGlassBackdrop(child: content);
       },
       themeAnimationDuration: const Duration(milliseconds: 500),
       themeAnimationCurve: Curves.easeInOut,
@@ -157,7 +158,6 @@ class _ThemeApp extends StatelessWidget {
   }
 
   ThemeMode _resolveThemeMode() {
-    if (AppTheme.currentTheme == ThemeModeOption.liquidGlass) return ThemeMode.system;
     switch (AppTheme.currentTheme) {
       case ThemeModeOption.light: return ThemeMode.light;
       case ThemeModeOption.dark: return ThemeMode.dark;
@@ -170,6 +170,7 @@ class _ThemeApp extends StatelessWidget {
     return ThemeData(
       useMaterial3: true,
       colorScheme: cs,
+      pageTransitionsTheme: appPageTransitionsTheme,
       scaffoldBackgroundColor: cs.surface,
       appBarTheme: AppBarTheme(
         centerTitle: true, elevation: 0,
