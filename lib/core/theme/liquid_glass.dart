@@ -188,7 +188,7 @@ ThemeData buildLiquidGlassTheme(ColorScheme cs, Brightness brightness) {
         borderRadius: BorderRadius.horizontal(left: Radius.circular(28)),
       ),
     ),
-    tabBarTheme: TabBarTheme(
+    tabBarTheme: TabBarThemeData(
       labelColor: t.accent,
       unselectedLabelColor: t.textMuted,
       indicatorColor: t.accent,
@@ -407,7 +407,7 @@ class LiquidGlassBackdrop extends StatelessWidget {
             child: const SizedBox.expand(),
           ),
         ),
-        widget.child,
+        child,
       ],
     );
   }
@@ -1557,7 +1557,6 @@ class AppGlassListTile extends StatelessWidget {
       contentPadding: contentPadding ??
           EdgeInsets.symmetric(horizontal: 16, vertical: dense ? 4 : 8),
       leadingIconColor: selected ? t.accent : null,
-      quality: lg.GlassQuality.standard,
     );
   }
 }

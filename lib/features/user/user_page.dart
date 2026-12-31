@@ -547,17 +547,6 @@ class _UserPageState extends State<UserPage>
     );
   }
 
-  String _themeLabel() {
-    switch (AppTheme.currentTheme) {
-      case ThemeModeOption.light:
-        return '日间模式';
-      case ThemeModeOption.dark:
-        return '夜间模式';
-      default:
-        return '跟随系统';
-    }
-  }
-
   IconData _themeIcon() {
     switch (AppTheme.currentTheme) {
       case ThemeModeOption.light: return Icons.light_mode;

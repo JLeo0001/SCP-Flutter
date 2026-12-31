@@ -186,7 +186,7 @@ class _ThemeApp extends StatelessWidget {
         elevation: 1,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       ),
-      tabBarTheme: TabBarTheme(
+      tabBarTheme: TabBarThemeData(
         labelColor: cs.onPrimary, unselectedLabelColor: cs.onPrimary.withOpacity(0.6),
         indicatorColor: cs.onPrimary,
       ),
