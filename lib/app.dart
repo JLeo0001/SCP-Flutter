@@ -4,6 +4,7 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart' as lg;
 import 'core/theme/app_theme.dart';
 import 'core/theme/liquid_glass.dart';
 import 'core/theme/shadcn_shell.dart';
+import 'core/theme/stunning_shell.dart';
 import 'core/backend/backend_service.dart';
 import 'core/utils/route_observer.dart';
 import 'features/home/home_page.dart';
@@ -108,8 +109,8 @@ class _ThemeApp extends StatelessWidget {
       title: 'SCP基金会',
       debugShowCheckedModeBanner: false,
       navigatorObservers: [RouteObservers.observer],
-      theme: _buildTheme(lightScheme, Brightness.light, glass),
-      darkTheme: _buildTheme(darkScheme, Brightness.dark, glass),
+      theme: _buildThemeData(lightScheme, Brightness.light, glass),
+      darkTheme: _buildThemeData(darkScheme, Brightness.dark, glass),
       themeMode: _resolveThemeMode(),
       // 液态玻璃背景放在 Navigator 之上，所有 push 出来的页面都能透出同一张背景。
       builder: (context, child) {
@@ -119,7 +120,15 @@ class _ThemeApp extends StatelessWidget {
       },
       themeAnimationDuration: const Duration(milliseconds: 500),
       themeAnimationCurve: Curves.easeInOut,
-      home: glass ? _buildGlassHome(context) : _buildHome(),
+      home: AppTheme.isStunning
+          ? AppStunningHomeShell(
+              currentIndex: currentIndex,
+              onTabChange: onTabChange,
+              pages: pages,
+            )
+          : glass
+              ? _buildGlassHome(context)
+              : _buildHome(),
     );
   }
 
@@ -165,7 +174,8 @@ class _ThemeApp extends StatelessWidget {
     }
   }
 
-  ThemeData _buildTheme(ColorScheme cs, Brightness brightness, bool glass) {
+  ThemeData _buildThemeData(ColorScheme cs, Brightness brightness, bool glass) {
+    if (AppTheme.isStunning) return buildStunningTheme(cs, brightness);
     if (glass) return buildLiquidGlassTheme(cs, brightness);
     return ThemeData(
       useMaterial3: true,

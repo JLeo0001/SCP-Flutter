@@ -11,6 +11,7 @@ class ThemeModeOption {
 class ThemeStyleOption {
   static const int material = 0;   // 默认主题
   static const int liquidGlass = 1; // 液态玻璃
+  static const int stunning = 2;   // Stunning UI（玻璃拟态 + 物理动效）
 }
 
 /// 主题变化通知回调
@@ -25,14 +26,14 @@ class AppTheme {
   /// 当前外观模式：0 跟随系统 / 1 日间 / 2 夜间。
   static int get currentTheme => _currentTheme;
 
-  /// 当前主题样式：0 默认 / 1 液态玻璃。
+  /// 当前主题样式：0 默认 / 1 液态玻璃 / 2 Stunning。
   static int get currentStyle => _currentStyle;
 
   static void init() {
     _currentTheme = PreferenceService.getCurrentTheme();
     if (_currentTheme < 0 || _currentTheme > 2) _currentTheme = ThemeModeOption.system;
     _currentStyle = PreferenceService.getThemeStyle();
-    if (_currentStyle < 0 || _currentStyle > 1) _currentStyle = ThemeStyleOption.material;
+    if (_currentStyle < 0 || _currentStyle > 2) _currentStyle = ThemeStyleOption.material;
   }
 
   static void setOnChanged(ThemeChangeCallback cb) {
@@ -47,9 +48,9 @@ class AppTheme {
     _onChanged?.call();
   }
 
-  /// 只切换主题样式（默认 / 液态玻璃），不影响明暗模式。
+  /// 只切换主题样式（默认 / 液态玻璃 / Stunning），不影响明暗模式。
   static void setThemeStyle(int style) {
-    if (style < 0 || style > 1) return;
+    if (style < 0 || style > 2) return;
     _currentStyle = style;
     PreferenceService.setThemeStyle(style);
     _onChanged?.call();
@@ -61,6 +62,9 @@ class AppTheme {
 
   /// 当前主题样式是否为液态玻璃。
   static bool get isLiquidGlass => _currentStyle == ThemeStyleOption.liquidGlass;
+
+  /// 当前主题样式是否为 Stunning UI。
+  static bool get isStunning => _currentStyle == ThemeStyleOption.stunning;
 
   /// 便于界面展示的组合标签，例如「液态玻璃 · 跟随系统」。
   static String get appearanceLabel {
@@ -74,6 +78,14 @@ class AppTheme {
     }
   }
 
-  static String get styleLabel =>
-      isLiquidGlass ? '液态玻璃' : '默认主题';
+  static String get styleLabel {
+    switch (_currentStyle) {
+      case ThemeStyleOption.liquidGlass:
+        return '液态玻璃';
+      case ThemeStyleOption.stunning:
+        return 'Stunning';
+      default:
+        return '默认主题';
+    }
+  }
 }

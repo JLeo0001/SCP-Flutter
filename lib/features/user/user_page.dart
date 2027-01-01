@@ -9,6 +9,7 @@ import 'favorite_list_page.dart';
 import 'download_page.dart';
 import '../later/later_page.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/theme/stunning_shell.dart';
 import '../../core/services/preference_service.dart';
 import '../../core/services/database_helper.dart';
 import '../../core/utils/route_observer.dart';
@@ -274,12 +275,7 @@ class _UserPageState extends State<UserPage>
               onChanged: (v) {
                 AppTheme.setTheme(v!);
                 Navigator.pop(ctx);
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('外观模式已切换'),
-                    duration: Duration(milliseconds: 800),
-                  ),
-                );
+                showAppToast(context, '外观模式已切换');
               },
             );
           }),
@@ -288,11 +284,11 @@ class _UserPageState extends State<UserPage>
     );
   }
 
-  /// 主题样式：默认主题 / 液态玻璃（与明暗无关）
+  /// 主题样式：默认主题 / 液态玻璃 / Stunning（与明暗无关）
   void _showThemeStyleDialog() {
     final current = AppTheme.currentStyle;
-    final options = ['默认主题', '液态玻璃'];
-    final icons = [Icons.palette_outlined, Icons.lens_blur];
+    final options = ['默认主题', '液态玻璃', 'Stunning'];
+    final icons = [Icons.palette_outlined, Icons.lens_blur, Icons.auto_awesome];
 
     showDialog(
       context: context,
@@ -300,7 +296,7 @@ class _UserPageState extends State<UserPage>
         title: const Text('主题样式'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
-          children: List.generate(2, (i) {
+          children: List.generate(3, (i) {
             return RadioListTile<int>(
               title: Row(children: [
                 Icon(icons[i], size: 20),
@@ -312,12 +308,7 @@ class _UserPageState extends State<UserPage>
               onChanged: (v) {
                 AppTheme.setThemeStyle(v!);
                 Navigator.pop(ctx);
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('主题样式已切换'),
-                    duration: Duration(milliseconds: 800),
-                  ),
-                );
+                showAppToast(context, '主题样式已切换', icon: Icons.check_circle);
               },
             );
           }),

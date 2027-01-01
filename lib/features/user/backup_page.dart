@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/services/backup_service.dart';
 import '../../core/theme/liquid_glass.dart';
+import '../../core/theme/stunning_shell.dart';
 
 /// 数据备份与恢复页
 class BackupPage extends StatefulWidget {
@@ -38,7 +39,7 @@ class _BackupPageState extends State<BackupPage> {
 
   void _snack(String msg) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+    showAppToast(context, msg);
   }
 
   String _ts() {

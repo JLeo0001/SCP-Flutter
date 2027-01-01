@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../../core/models/favorite_model.dart';
 import '../../core/services/preference_service.dart';
 import '../../core/theme/liquid_glass.dart';
+import '../../core/theme/stunning_shell.dart';
 
 /// 自由收藏页 — 每条收藏独立成框,框内文字可选取
 class FavoriteListPage extends StatefulWidget {
@@ -31,9 +32,14 @@ class _FavoriteListPageState extends State<FavoriteListPage> {
   }
 
   void _snack(String msg, {SnackBarAction? action}) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(msg), action: action));
+    if (action != null) {
+      // 带操作按钮的提示保留 SnackBar（StunningToast 暂不支持 action 语义）
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(msg), action: action));
+      return;
+    }
+    showAppToast(context, msg);
   }
 
   Future<void> _copyAll(FavoriteEntry e) async {

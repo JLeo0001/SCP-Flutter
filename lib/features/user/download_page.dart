@@ -8,6 +8,7 @@ import '../../core/services/offline_content_db.dart';
 import '../../core/services/preference_service.dart';
 import '../../core/services/category_map.dart' show typeNames;
 import '../../core/theme/liquid_glass.dart';
+import '../../core/theme/stunning_shell.dart';
 
 /// 下载/数据管理页 — 离线内容库管理
 class DownloadPage extends StatefulWidget {
@@ -196,9 +197,7 @@ class _DownloadPageState extends State<DownloadPage> {
       final filePath = result.files.single.path;
       if (filePath == null || !await File(filePath).exists()) {
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('无法读取所选文件')),
-          );
+          showAppToast(context, '无法读取所选文件');
         }
         return;
       }

@@ -4,6 +4,7 @@ import 'package:path_provider/path_provider.dart';
 import '../../core/services/preference_service.dart';
 import '../../core/utils/permissions.dart';
 import '../../core/theme/liquid_glass.dart';
+import '../../core/theme/stunning_shell.dart';
 
 /// 阅读设置变更类型
 enum SettingChange {
@@ -174,7 +175,7 @@ class _ReadingSettingsPanelState extends State<ReadingSettingsPanel> {
 
   void _snack(String msg) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg), duration: const Duration(seconds: 2)));
+    showAppToast(context, msg);
   }
 
   void _saveVisual() {
