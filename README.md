@@ -1,6 +1,6 @@
 # SCP 基金会
 
-一个用 Flutter 写的 [SCP 基金会中国分部](http://scp-wiki-cn.wikidot.com) 移动端阅读器，支持 Android 5.0+（API 21）。
+基于 Flutter 构建的 [SCP 基金会中国分部](http://scp-wiki-cn.wikidot.com) 移动端阅读器，支持 Android 5.0+（API 21）。
 
 [![CI](https://img.shields.io/github/actions/workflow/status/JLeo0001/SCP-Flutter/build.yml?branch=main&label=CI&logo=github&style=flat-square)](https://github.com/JLeo0001/SCP-Flutter/actions/workflows/build.yml)
 [![Release](https://img.shields.io/github/v/release/JLeo0001/SCP-Flutter?label=version&logo=flutter&style=flat-square)](https://github.com/JLeo0001/SCP-Flutter/releases/latest)
@@ -8,34 +8,32 @@
 > [!NOTE]
 > **AI 参与开发声明**
 >
-> 本项目从功能编写、界面重构到排查修 Bug，均由以下 AI 模型深度参与协作完成：
+> 本项目的功能实现、界面重构与问题排查均由以下 AI 模型深度参与协作完成：
 >
-> ![ChatGPT](https://img.shields.io/badge/ChatGPT-10A37F?style=flat-square&logo=openai&logoColor=white)
-> ![Gemini](https://img.shields.io/badge/Gemini-4285F4?style=flat-square&logo=googlegemini&logoColor=white)
-> ![Claude](https://img.shields.io/badge/Claude-D97757?style=flat-square&logo=anthropic&logoColor=white)
-> ![DeepSeek](https://img.shields.io/badge/DeepSeek-4D6BFE?style=flat-square)
-> ![GLM](https://img.shields.io/badge/GLM-3B5BFF?style=flat-square)
+> ![ChatGPT][badge-chatgpt]
+> ![Gemini][badge-gemini]
+> ![Claude][badge-claude]
+> ![DeepSeek][badge-deepseek]
+> ![GLM][badge-glm]
 
 ## 下载安装
 
-直接去 [Releases](https://github.com/JLeo0001/SCP-Flutter/releases/latest) 下最新的正式版 APK 就行（均已 Release 签名）：
+前往 [Releases](https://github.com/JLeo0001/SCP-Flutter/releases/latest) 下载正式版 APK（均已完成 Release 签名）：
 
-- `*-arm64-v8a.apk`：绝大多数 64 位安卓手机选这个，体积最小
-- `*-armeabi-v7a.apk`：比较老的 32 位机型
-- `*-universal.apk`：不确定架构就下这个通用包
+- `*-arm64-v8a.apk`：主流 64 位 Android 设备推荐，安装包体积最小
+- `*-armeabi-v7a.apk`：旧款 32 位设备适用
+- `*-universal.apk`：全架构通用版本
 
-想尝鲜最新提交的话，也可以在 [GitHub Actions](https://github.com/JLeo0001/SCP-Flutter/actions/workflows/build.yml) 找最新构建的 Artifact。
+如需体验最新提交，可在 [GitHub Actions](https://github.com/JLeo0001/SCP-Flutter/actions/workflows/build.yml) 中下载对应构建产物。
 
-## 有什么功能
+## 核心功能
 
-- **离线目录与全文库**：内置 25,000+ 条目目录，没网也能逛分类、看列表；如果需要完全离线看正文，可以在 App 里一键下载每周自动构建的离线全文包（约 1GB，支持 FTS5 全文搜索）。
-- **贴合原站的阅读排版**：基于 WebView 还原 Wikidot 常见组件（脚注弹窗、折叠块、表格、代码复制等），配合目录抽屉、长按划词菜单、进度记忆和自动滚动；支持浅色 / 护眼 / 深色 / 纯黑主题与液态玻璃外观，支持 `/sdcard/Fonts/` 自定义字体和简繁切换。
-- **自带 Key 的 AI 助手**：纯 BYOK 模式，不内置任何默认服务或密钥，所有配置只存本机。支持 OpenAI 兼容接口、Claude 和 Gemini，带流式输出、模型列表拉取、自定义提示词以及正文划词直达。
-- **书架与本地备份**：包含收藏、已读、待读、浏览历史、自由收藏和草稿箱，支持 JSON 一键导出与按类目恢复。
+- **离线目录与全文库**：内置 25,000+ 条目本地目录，无网络环境下仍可正常浏览与检索；支持在应用内一键下载每周自动构建的离线全文包（约 1GB，支持 FTS5 全文搜索）。
+- **阅读体验**：基于 WebView 还原 Wikidot 页面组件（脚注弹窗、折叠块、表格、代码复制等），提供目录抽屉、长按划词菜单、阅读进度记忆与自动滚动；支持浅色 / 护眼 / 深色 / 纯黑主题与液态玻璃外观，支持 `/sdcard/Fonts/` 自定义字体及简繁转换。
+- **AI 助手（BYOK）**：不内置任何默认服务或密钥，所有配置仅保存在本地。支持 OpenAI 兼容接口、Claude 与 Gemini，提供流式输出、模型列表拉取、自定义提示词及正文划词直达。
+- **个人书架与备份**：包含收藏、已读、待读、浏览历史、自由收藏与草稿箱，支持 JSON 一键导出与按类目恢复。
 
-## 自己编译
-
-本地装好 Flutter 环境后直接跑：
+## 本地构建
 
 ```bash
 git clone https://github.com/JLeo0001/SCP-Flutter.git
@@ -44,15 +42,21 @@ flutter pub get
 flutter run
 ```
 
-打分架构正式包：
+构建分架构正式包：
 
 ```bash
 flutter build apk --release --split-per-abi
 ```
 
-## 致谢与协议
+## 致谢与许可
 
 - 内容来源于 [SCP 基金会中国分部](http://scp-wiki-cn.wikidot.com)，遵循 **CC BY-SA 3.0** 协议。
-- 早期思路受 [zhufree/SCP-Android](https://github.com/zhufree/SCP-Android) 启发。
+- 早期设计受 [zhufree/SCP-Android](https://github.com/zhufree/SCP-Android) 启发。
 - 简繁转换词典来自 [OpenCC](https://github.com/BYVoid/OpenCC)（[Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0)）。
-- 本仓库代码采用 [GPL-3.0-or-later](LICENSE) 开源。遇到问题欢迎直接提 [Issue](https://github.com/JLeo0001/SCP-Flutter/issues)。
+- 本仓库代码采用 [GPL-3.0-or-later](LICENSE) 许可开源。问题反馈请提交 [Issue](https://github.com/JLeo0001/SCP-Flutter/issues)。
+
+[badge-chatgpt]: https://img.shields.io/badge/ChatGPT-10A37F?style=flat-square&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyBmaWxsPSIjZmZmIiBmaWxsLXJ1bGU9ImV2ZW5vZGQiIHZpZXdCb3g9IjAgMCAyNCAyNCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48cGF0aCBkPSJNOS4yMDUgOC42NTh2LTIuMjZjMC0uMTkuMDcyLS4zMzMuMjM4LS40MjhsNC41NDMtMi42MTZjLjYxOS0uMzU3IDEuMzU2LS41MjMgMi4xMTctLjUyMyAyLjg1NCAwIDQuNjYyIDIuMjEyIDQuNjYyIDQuNTY2IDAgLjE2NyAwIC4zNTctLjAyNC41NDdsLTQuNzEtMi43NTlhLjc5Ny43OTcgMCAwMC0uODU2IDBsLTUuOTcgMy40NzN6bTEwLjYwOSA4LjhWMTIuMDZjMC0uMzMzLS4xNDMtLjU3LS40MjktLjczN2wtNS45Ny0zLjQ3MyAxLjk1LTEuMTE4YS40MzMuNDMzIDAgMDEuNDc2IDBsNC41NDMgMi42MTdjMS4zMDkuNzYgMi4xODkgMi4zNzggMi4xODkgMy45NDggMCAxLjgwOC0xLjA3IDMuNDczLTIuNzYgNC4xNjN6TTcuODAyIDEyLjcwM2wtMS45NS0xLjE0MmMtLjE2Ny0uMDk1LS4yMzktLjIzOC0uMjM5LS40MjhWNS44OTljMC0yLjU0NSAxLjk1LTQuNDcyIDQuNTkxLTQuNDcyIDEgMCAxLjkyNy4zMzMgMi43MTIuOTI4TDguMjMgNS4wNjdjLS4yODUuMTY2LS40MjguNDA0LS40MjguNzM3djYuODk4ek0xMiAxNS4xMjhsLTIuNzk1LTEuNTd2LTMuMzNMMTIgOC42NThsMi43OTUgMS41N3YzLjMzTDEyIDE1LjEyOHptMS43OTYgNy4yM2MtMSAwLTEuOTI3LS4zMzItMi43MTItLjkyN2w0LjY4Ni0yLjcxMmMuMjg1LS4xNjYuNDI4LS40MDQuNDI4LS43Mzd2LTYuODk4bDEuOTc0IDEuMTQyYy4xNjcuMDk1LjIzOC4yMzguMjM4LjQyOHY1LjIzM2MwIDIuNTQ1LTEuOTc0IDQuNDcyLTQuNjE0IDQuNDcyem0tNS42MzctNS4zMDNsLTQuNTQ0LTIuNjE3Yy0xLjMwOC0uNzYxLTIuMTg4LTIuMzc4LTIuMTg4LTMuOTQ4QTQuNDgyIDQuNDgyIDAgMDE0LjIxIDYuMzI3djUuNDIzYzAgLjMzMy4xNDMuNTcxLjQyOC43MzhsNS45NDcgMy40NDktMS45NSAxLjExOGEuNDMyLjQzMiAwIDAxLS40NzYgMHptLS4yNjIgMy45Yy0yLjY4OCAwLTQuNjYyLTIuMDIxLTQuNjYyLTQuNTE5IDAtLjE5LjAyNC0uMzguMDQ3LS41N2w0LjY4NiAyLjcxYy4yODYuMTY3LjU3MS4xNjcuODU2IDBsNS45Ny0zLjQ0OHYyLjI2YzAgLjE5LS4wNy4zMzMtLjIzNy40MjhsLTQuNTQzIDIuNjE2Yy0uNjE5LjM1Ny0xLjM1Ni41MjMtMi4xMTcuNTIzem01Ljg5OSAyLjgzYTUuOTQ3IDUuOTQ3IDAgMDA1LjgyNy00Ljc1NkMyMi4yODcgMTguMzM5IDI0IDE1Ljg0IDI0IDEzLjI5NmMwLTEuNjY1LS43MTMtMy4yODItMS45OTgtNC40NDguMTE5LS41LjE5LS45OTkuMTktMS40OTggMC0zLjQwMS0yLjc1OS01Ljk0Ny01Ljk0Ni01Ljk0Ny0uNjQyIDAtMS4yNi4wOTUtMS44OC4zMUE1Ljk2MiA1Ljk2MiAwIDAwMTAuMjA1IDBhNS45NDcgNS45NDcgMCAwMC01LjgyNyA0Ljc1N0MxLjcxMyA1LjQ0NyAwIDcuOTQ1IDAgMTAuNDljMCAxLjY2Ni43MTMgMy4yODMgMS45OTggNC40NDgtLjExOS41LS4xOSAxLS4xOSAxLjQ5OSAwIDMuNDAxIDIuNzU5IDUuOTQ2IDUuOTQ2IDUuOTQ2LjY0MiAwIDEuMjYtLjA5NSAxLjg4LS4zMDlhNS45NiA1Ljk2IDAgMDA0LjE2MiAxLjcxM3oiPjwvcGF0aD48L3N2Zz4%3D
+[badge-gemini]: https://img.shields.io/badge/Gemini-4285F4?style=flat-square&logo=googlegemini&logoColor=white
+[badge-claude]: https://img.shields.io/badge/Claude-D97757?style=flat-square&logo=claude&logoColor=white
+[badge-deepseek]: https://img.shields.io/badge/DeepSeek-4D6BFE?style=flat-square&logo=deepseek&logoColor=white
+[badge-glm]: https://img.shields.io/badge/GLM-3B5BFF?style=flat-square&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyBmaWxsPSIjZmZmIiBmaWxsLXJ1bGU9ImV2ZW5vZGQiIHZpZXdCb3g9IjAgMCAyNCAyNCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48cGF0aCBkPSJNOS45MTcgMmM0LjkwNiAwIDEwLjE3OCAzLjk0NyA4LjkzIDEwLjU4LS4wMTQuMDctLjAzNy4xNC0uMDU3LjIxbC0uMDAzLS4yNzdjLS4wODMtMy0xLjUzNC04LjkzNC04Ljg3LTguOTM0LTMuMzkzIDAtOC4xMzcgMy4wNTQtNy45MyA4LjE1OC0uMDQgNC43NzggMy41NTUgOC40IDcuOTUgOC4zMzJsLjA3My0uMDAxYzEuMi0uMDMzIDIuNzYzLS40MjkgMy4xLTEuNjU3LjA2My0uMDMxLjI2LjUzNC4yNjguNTk4LjA0OC4yNTYuMTEyLjM2OS4xOTIuMzQuOTgxLS4zNDggMi4yODYtMS4yMjIgMS45NTItMi4zOC0uMTc2LS42MS0xLjc3NS0uMTQ3LTEuOTIxLS4zNDcuNDE4LS45NzkgMi4yMzQtLjkyNiAzLjE1My0uNzE2LjQ0My4xMDIuNjU3LjM4IDEuMDEyLjQ0Mi4yOS4wNTIuOTgxLS4yLjk2LjI0MkMxNy4yMjYgMTkuNjMyIDEzLjgzMyAyMiA5LjkxOCAyMiAzLjY1NCAyMiAwIDE2LjU3NCAwIDExLjczNyAwIDUuOTQ3IDQuOTU5IDIgOS45MTcgMnpNOS45IDUuM2MuNDg0IDAgMS4xMjUuMjI1IDEuMzguNTg1IDMuNjY5LjE0NSA0LjMxMyAyLjY4NiA0LjY5NCA1LjQ0NC4yNTUgMS44MzguMzE1IDIuMy4xODIgMS4zODdsLjA4My41OWMuMDY4LjQ0OC41NTQuNzM3Ljk4Mi41MTYuMTQ0LS4wNzUuMjU0LS4yMzEuMzI4LS40N2EuMi4yIDAgMDEuMjU4LS4xM2wuNjI1LjIyYS4yLjIgMCAwMS4xMjQuMjM4IDIuMTcyIDIuMTcyIDAgMDEtLjUxLjkyYy0uODc4LjkxNy0yLjc1Ny42NjQtMy4wOC0uNjItLjE0LS41NTQtLjA1NS0uNjI2LS4zNDUtMS4yNDItLjI5Mi0uNjIxLTEuMjM4LS43MDktMS42OS0uMjk1LS4zNDUuMzE1LS40MDcuODA1LS40MDYgMS4yODJMMTIuNiAxNS45YS45LjkgMCAwMS0uOS45aC0xLjRhLjkuOSAwIDAxLS45LS45di0uNjVhMS4xNSAxLjE1IDAgMTAtMi4zIDB2LjY1YS45LjkgMCAwMS0uOS45SDQuOGEuOS45IDAgMDEtLjktLjlsLjAzNS0zLjIzOWMuMDEyLTEuODg0LjM1Ni0zLjY1OCAyLjQ3LTQuMTM0LjItLjA0NS4yNTIuMTMuMjkuMzQyLjAyNS4xNTQuMDQzLjI1Mi4wNTMuMjk0LjcwMSAzLjA1OCAxLjc1IDQuMjk5IDMuMTQ0IDMuNzIybC42Ni0uMzMxLjI1NC0uMTNjLjE1OC0uMDgyLjI1LS4xMzEuMjc2LS4xNS4wMTItLjAxLS4xNjUtLjIwNi0uNDA3LS40NjRsLTEuMDEyLTEuMDY3YTguOTI1IDguOTI1IDAgMDEtLjE5OS0uMjE2Yy0uMDQ3LS4wMzQtLjExNi4wNjgtLjIwOC4zMDYtLjA3NC4xNTctLjI1MS4yNTItLjI3Mi4zMjYtLjAxMy4wNTguMTA4LjI5OC4zNjIuNzIuMTY0LjI4OC4yMi41MDgtLjMxLjM0My0xLjA0LS44LTEuNTE4LTIuMjczLTEuNjg0LTMuNzI1LS4wMDQtLjAzNS0uMTYyLTEuOTEzLS4xNjItMS45MTNhMS4yIDEuMiAwIDAxMS4xMTMtMS4yODFMOS45IDUuM3ptMTIuOTk0IDguNjhjLjAzNy42OTctLjQwMy43MDQtMS4yMTMuNTkxbC0xLjc4My0uMjc2Yy0uMjY1LS4wNTMtLjM4NS0uMDk5LS4zMTMtLjE0Ny40Ny0uMzE1IDMuMjY4LS45MyAzLjMxLS4xNjh6bS0uOTE1LS4wODNsLS45MjYuMDQyYy0uODUuMDc3LTEuNDUyLjI0LjMzOC4zMzZsLjEwMy4wMDNjLjgxNS4wMTIgMS4yNjQtLjM1OS40ODUtLjM4MXptMS42NjctMy42MDFoLjAxYy43OS4zOTguMDY3IDEuMDMtLjY1IDEuMzkzLS4xNC4wNy0uNDkxLjE3Ni0xLjA1Mi4zMTUtLjI0MS4wNC0uNDU3LjA5Mi0uMzMzLjE2bC4wMS4wMDVjMS45NTIuOTU4LTMuMTIzIDEuNTM0LTIuNDk1IDEuMjg1bC4zOC0uMTQ4Yy42OC0uMjY2IDEuNjE0LS42ODIgMS42NjYtMS4zMzcuMDM4LS40OCAxLjI1My0uNDQyIDEuNDkzLS45NjguMDQ4LS4xMDYgMC0uMjM2LS4xNDQtLjM4OS0uMDUtLjA0Ny0uMDk0LS4wOTQtLjEwNy0uMTQ4LS4wNzMtLjMwNS43LS40MzEgMS4yMjItLjE2OHptLTIuNTY4LS40NzRjLS4xMzUgMS4xOTgtMi40NzkgNC4xOTItMS45NDkgMi44NjNsLjAxNy0uMDQyYy4yOTgtLjcxNy4zNzYtMi4yMjEgMS4zMzctMy4yMjEuMjUtLjI2LjYzNi4wMzUuNTk1LjR6bS03Ljk3Ni0uMjUzYy4wMi0uNjk0IDEuMDAyLS45NjggMS4zNDYtLjM0Ny4wMS0xLjI3NC0xLjk0MS0uNzY4LTEuMzQ2LjM0N3oiPjwvcGF0aD48L3N2Zz4%3D
