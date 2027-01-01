@@ -14,6 +14,13 @@ class ThemeStyleOption {
   static const int liquidGlass = 1; // 液态玻璃
 }
 
+/// 液态玻璃渲染质量档位
+class GlassQualityOption {
+  static const int minimal = 0;  // 轻量省电（原生模糊，零自定义着色器）
+  static const int standard = 1; // 标准（轻量着色器，推荐默认）
+  static const int premium = 2;  // 高画质（完整折射高光着色器）
+}
+
 /// 主题变化通知回调
 typedef ThemeChangeCallback = void Function();
 
@@ -21,6 +28,7 @@ typedef ThemeChangeCallback = void Function();
 class AppTheme {
   static int _currentTheme = ThemeModeOption.system;
   static int _currentStyle = ThemeStyleOption.material;
+  static int _glassQuality = GlassQualityOption.standard;
   static ThemeChangeCallback? _onChanged;
 
   /// 当前外观模式：0 跟随系统 / 1 日间 / 2 夜间。
@@ -29,11 +37,16 @@ class AppTheme {
   /// 当前主题样式：0 默认 / 1 液态玻璃。
   static int get currentStyle => _currentStyle;
 
+  /// 当前液态玻璃质量：0 轻量省电 / 1 标准 / 2 高画质。
+  static int get glassQuality => _glassQuality;
+
   static void init() {
     _currentTheme = PreferenceService.getCurrentTheme();
     if (_currentTheme < 0 || _currentTheme > 2) _currentTheme = ThemeModeOption.system;
     _currentStyle = PreferenceService.getThemeStyle();
     if (_currentStyle < 0 || _currentStyle > 1) _currentStyle = ThemeStyleOption.material;
+    _glassQuality = PreferenceService.getGlassQuality();
+    if (_glassQuality < 0 || _glassQuality > 2) _glassQuality = GlassQualityOption.standard;
   }
 
   static void setOnChanged(ThemeChangeCallback cb) {
@@ -53,6 +66,14 @@ class AppTheme {
     if (style < 0 || style > 1) return;
     _currentStyle = style;
     PreferenceService.setThemeStyle(style);
+    _onChanged?.call();
+  }
+
+  /// 切换液态玻璃渲染质量（0 轻量省电 / 1 标准 / 2 高画质）。
+  static void setGlassQuality(int quality) {
+    if (quality < 0 || quality > 2) return;
+    _glassQuality = quality;
+    PreferenceService.setGlassQuality(quality);
     _onChanged?.call();
   }
 
@@ -77,6 +98,17 @@ class AppTheme {
 
   static String get styleLabel =>
       isLiquidGlass ? '液态玻璃' : '默认主题';
+
+  static String get glassQualityLabel {
+    switch (_glassQuality) {
+      case GlassQualityOption.minimal:
+        return '轻量省电';
+      case GlassQualityOption.premium:
+        return '高画质';
+      default:
+        return '标准';
+    }
+  }
 }
 
 // ═══════════════════════════════════════════════════════════

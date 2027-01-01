@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'app_motion.dart';
+import 'app_theme.dart';
 import 'shadcn_shell.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart' as lg;
 
@@ -87,22 +88,41 @@ class GlassTokens {
 }
 
 /// 玻璃主题参数，挂在 `ThemeData.extensions` 上。
+/// 将应用设置中的玻璃质量档位映射为 `liquid_glass_widgets` 的渲染质量。
+lg.GlassQuality resolveAppGlassQuality(int option) {
+  switch (option) {
+    case GlassQualityOption.minimal:
+      return lg.GlassQuality.minimal;
+    case GlassQualityOption.premium:
+      return lg.GlassQuality.premium;
+    default:
+      return lg.GlassQuality.standard;
+  }
+}
+
 @immutable
 class LiquidGlassTheme extends ThemeExtension<LiquidGlassTheme> {
   const LiquidGlassTheme({
     required this.enabled,
     required this.mode,
     required this.tokens,
+    this.quality = lg.GlassQuality.standard,
   });
 
   final bool enabled;
   final Brightness mode;
   final GlassTokens tokens;
+  final lg.GlassQuality quality;
+
+  /// 滚动列表内密集组件使用的安全质量（高画质在滚动容器内降级为 standard 以保证帧率与渲染稳定）。
+  lg.GlassQuality get scrollableQuality =>
+      quality == lg.GlassQuality.premium ? lg.GlassQuality.standard : quality;
 
   static LiquidGlassTheme fallback(Brightness brightness) => LiquidGlassTheme(
         enabled: false,
         mode: brightness,
         tokens: GlassTokens.of(brightness),
+        quality: resolveAppGlassQuality(AppTheme.glassQuality),
       );
 
   @override
@@ -110,11 +130,13 @@ class LiquidGlassTheme extends ThemeExtension<LiquidGlassTheme> {
     bool? enabled,
     Brightness? mode,
     GlassTokens? tokens,
+    lg.GlassQuality? quality,
   }) {
     return LiquidGlassTheme(
       enabled: enabled ?? this.enabled,
       mode: mode ?? this.mode,
       tokens: tokens ?? this.tokens,
+      quality: quality ?? this.quality,
     );
   }
 
@@ -125,6 +147,7 @@ class LiquidGlassTheme extends ThemeExtension<LiquidGlassTheme> {
       enabled: t < 0.5 ? enabled : other.enabled,
       mode: t < 0.5 ? mode : other.mode,
       tokens: GlassTokens.lerp(tokens, other.tokens, t),
+      quality: t < 0.5 ? quality : other.quality,
     );
   }
 }
@@ -161,7 +184,12 @@ ThemeData buildLiquidGlassTheme(ColorScheme cs, Brightness brightness) {
     onSurface: t.text,
     onSurfaceVariant: t.textMuted,
   );
-  final glass = LiquidGlassTheme(enabled: true, mode: brightness, tokens: t);
+  final glass = LiquidGlassTheme(
+    enabled: true,
+    mode: brightness,
+    tokens: t,
+    quality: resolveAppGlassQuality(AppTheme.glassQuality),
+  );
   final rim = dark
       ? Colors.white.withValues(alpha: 0.16)
       : Colors.black.withValues(alpha: 0.06);
@@ -199,6 +227,24 @@ ThemeData buildLiquidGlassTheme(ColorScheme cs, Brightness brightness) {
       unselectedLabelColor: t.textMuted,
       indicatorColor: t.accent,
       dividerColor: Colors.transparent,
+    ),
+    navigationRailTheme: NavigationRailThemeData(
+      backgroundColor: Colors.transparent,
+      indicatorColor: dark
+          ? Colors.white.withValues(alpha: 0.14)
+          : Colors.white.withValues(alpha: 0.72),
+      indicatorShape: const StadiumBorder(),
+      selectedIconTheme: IconThemeData(color: t.accent),
+      unselectedIconTheme: IconThemeData(color: t.textMuted),
+      selectedLabelTextStyle: TextStyle(
+        fontSize: 12,
+        fontWeight: FontWeight.w600,
+        color: t.accent,
+      ),
+      unselectedLabelTextStyle: TextStyle(
+        fontSize: 12,
+        color: t.textMuted,
+      ),
     ),
     cardTheme: CardThemeData(
       elevation: 0,
@@ -402,19 +448,27 @@ class LiquidGlassBackdrop extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final t = context.liquidGlass.tokens;
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        // 静态背景：不再逐帧重绘，避免与滚动/转场叠加重排导致闪烁。
-        RepaintBoundary(
-          child: CustomPaint(
-            painter: _GlassBackdropPainter(t: 0.22, tokens: t),
-            child: const SizedBox.expand(),
+    final glassTheme = context.liquidGlass;
+    final t = glassTheme.tokens;
+    final q = glassTheme.quality;
+    return lg.GlassTheme(
+      data: lg.GlassThemeData(
+        light: lg.GlassThemeVariant.light.copyWith(quality: q),
+        dark: lg.GlassThemeVariant.dark.copyWith(quality: q),
+      ),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          // 静态背景：不再逐帧重绘，避免与滚动/转场叠加重排导致闪烁。
+          RepaintBoundary(
+            child: CustomPaint(
+              painter: _GlassBackdropPainter(t: 0.22, tokens: t),
+              child: const SizedBox.expand(),
+            ),
           ),
-        ),
-        child,
-      ],
+          child,
+        ],
+      ),
     );
   }
 }
@@ -1194,7 +1248,7 @@ class AppGlassSwitch extends StatelessWidget {
     return lg.GlassSwitch(
       value: value,
       onChanged: onChanged,
-      quality: lg.GlassQuality.standard,
+      quality: context.liquidGlass.quality,
     );
   }
 }
@@ -1241,7 +1295,7 @@ class AppGlassSlider extends StatelessWidget {
       label: label,
       onChanged: onChanged,
       onChangeEnd: onChangeEnd,
-      quality: lg.GlassQuality.standard,
+      quality: context.liquidGlass.quality,
     );
   }
 }
@@ -1271,7 +1325,7 @@ class AppGlassCheckbox extends StatelessWidget {
           height: 28,
           padding: const EdgeInsets.all(4),
           shape: const lg.LiquidRoundedSuperellipse(borderRadius: 9),
-          quality: lg.GlassQuality.standard,
+          quality: context.liquidGlass.quality,
           child: on
               ? Icon(Icons.check, size: 20, color: t.accent)
               : const SizedBox.expand(),
@@ -1475,7 +1529,7 @@ class AppGlassAlertDialog extends StatelessWidget {
         child: lg.GlassContainer(
           padding: const EdgeInsets.all(24),
           shape: const lg.LiquidRoundedSuperellipse(borderRadius: 28),
-          quality: lg.GlassQuality.minimal,
+          quality: context.liquidGlass.quality,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1605,7 +1659,7 @@ class AppGlassIconButton extends StatelessWidget {
     final button = lg.GlassIconButton(
       icon: icon,
       onPressed: onPressed,
-      quality: lg.GlassQuality.standard,
+      quality: context.liquidGlass.quality,
     );
     if (tooltip == null) return button;
     return Tooltip(message: tooltip!, child: button);
@@ -1639,7 +1693,7 @@ class AppGlassCircularProgressIndicator extends StatelessWidget {
       color: color,
       strokeWidth: strokeWidth ?? 2.5,
       size: 24,
-      quality: lg.GlassQuality.standard,
+      quality: context.liquidGlass.quality,
     );
   }
 }
@@ -1657,7 +1711,7 @@ class AppGlassLinearProgressIndicator extends StatelessWidget {
     }
     return lg.GlassProgressIndicator.linear(
       value: value,
-      quality: lg.GlassQuality.standard,
+      quality: context.liquidGlass.quality,
     );
   }
 }
@@ -1708,7 +1762,7 @@ class AppGlassActionChip extends StatelessWidget {
       labelStyle: labelStyle,
       onTap: onPressed,
       selectedColor: backgroundColor,
-      quality: lg.GlassQuality.minimal,
+      quality: context.liquidGlass.scrollableQuality,
     );
   }
 }
@@ -1748,7 +1802,7 @@ class AppGlassChoiceChip extends StatelessWidget {
       selected: selected,
       selectedColor: selectedColor,
       onTap: onSelected == null ? null : () => onSelected!(!selected),
-      quality: lg.GlassQuality.minimal,
+      quality: context.liquidGlass.scrollableQuality,
     );
   }
 }
@@ -1783,7 +1837,7 @@ class AppGlassTabBar extends StatelessWidget implements PreferredSizeWidget {
       child: lg.GlassContainer(
         padding: EdgeInsets.zero,
         shape: const lg.LiquidRoundedSuperellipse(borderRadius: 18),
-        quality: lg.GlassQuality.standard,
+        quality: context.liquidGlass.quality,
         child: TabBar(
           controller: controller,
           isScrollable: isScrollable,
@@ -1849,7 +1903,7 @@ Future<T?> showAppGlassBottomSheet<T>({
       child: RepaintBoundary(
         child: lg.GlassContainer(
           shape: const lg.LiquidRoundedSuperellipse(borderRadius: 28),
-          quality: lg.GlassQuality.minimal,
+          quality: ctx.liquidGlass.quality,
           padding: const EdgeInsets.fromLTRB(8, 6, 8, 0),
           child: SafeArea(
             top: false,
@@ -1930,7 +1984,7 @@ class AppGlassSwitchTile extends StatelessWidget {
       trailing: lg.GlassSwitch(
         value: value,
         onChanged: onChanged,
-        quality: lg.GlassQuality.standard,
+        quality: context.liquidGlass.quality,
       ),
     );
   }
@@ -2074,7 +2128,7 @@ Widget _buildAppGlassButton({
       enabled: onPressed != null,
       label: label,
       style: glassStyle,
-      quality: lg.GlassQuality.standard,
+      quality: context.liquidGlass.quality,
       shape: lg.LiquidRoundedSuperellipse(borderRadius: radius),
       width: width,
       height: h,
@@ -2329,7 +2383,7 @@ class AppGlassMenuButton extends StatelessWidget {
     }
     return lg.GlassMenu(
       menuSemanticLabel: tooltip,
-      quality: lg.GlassQuality.minimal,
+      quality: context.liquidGlass.quality,
       triggerBuilder: (ctx, toggle) => AppGlassIconButton(
         icon: Icon(icon, size: iconSize),
         tooltip: tooltip,
@@ -2397,6 +2451,7 @@ class AppGlassRadioTile<T> extends StatelessWidget {
   const AppGlassRadioTile({
     super.key,
     required this.title,
+    this.subtitle,
     required this.value,
     required this.groupValue,
     required this.onChanged,
@@ -2404,6 +2459,7 @@ class AppGlassRadioTile<T> extends StatelessWidget {
   });
 
   final Widget title;
+  final Widget? subtitle;
   final T value;
   final T? groupValue;
   final ValueChanged<T?>? onChanged;
@@ -2414,6 +2470,7 @@ class AppGlassRadioTile<T> extends StatelessWidget {
     if (!context.liquidGlass.enabled) {
       return RadioListTile<T>(
         title: title,
+        subtitle: subtitle,
         secondary: leading,
         value: value,
         groupValue: groupValue,
@@ -2425,6 +2482,7 @@ class AppGlassRadioTile<T> extends StatelessWidget {
     return lg.GlassListTile(
       leading: leading,
       title: title,
+      subtitle: subtitle,
       contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
       onTap: onChanged == null ? null : () => onChanged!(value),
       trailing: AnimatedSwitcher(

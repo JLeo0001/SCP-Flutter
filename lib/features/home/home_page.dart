@@ -84,7 +84,7 @@ class HomePage extends StatelessWidget {
     return lg.GlassContainer(
       height: 40,
       shape: const lg.LiquidRoundedSuperellipse(borderRadius: 20),
-      quality: lg.GlassQuality.standard,
+      quality: context.liquidGlass.quality,
       padding: const EdgeInsets.symmetric(horizontal: 14),
       child: content,
     );

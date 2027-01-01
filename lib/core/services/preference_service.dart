@@ -153,6 +153,10 @@ class PreferenceService {
   static int getThemeStyle() => _prefs.getInt('theme_style') ?? 0;
   static void setThemeStyle(int v) => _prefs.setInt('theme_style', v);
 
+  /// 液态玻璃渲染质量：0 = 轻量省电 (minimal)，1 = 标准 (standard)，2 = 高画质 (premium)。
+  static int getGlassQuality() => _prefs.getInt('glass_quality') ?? 1;
+  static void setGlassQuality(int v) => _prefs.setInt('glass_quality', v);
+
   static int getPoint() => _prefs.getInt('point') ?? 0;
   static void addPoints(int p) => _prefs.setInt('point', getPoint() + p);
   static String getNickname() => _prefs.getString('nickname') ?? '';

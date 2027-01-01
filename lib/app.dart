@@ -348,6 +348,7 @@ class _AdaptiveHomeShellState extends State<_AdaptiveHomeShell> {
         bottomBar: lg.GlassTabBar.bottom(
           selectedIndex: currentIndex,
           onTabSelected: onTabChange,
+          quality: context.liquidGlass.quality,
           tabs: const [
             lg.GlassTab(icon: Icon(Icons.home_outlined), activeIcon: Icon(Icons.home), label: '首页'),
             lg.GlassTab(icon: Icon(Icons.bookmark_border), activeIcon: Icon(Icons.bookmark), label: '待读'),
@@ -469,22 +470,12 @@ class _AdaptiveHomeShellState extends State<_AdaptiveHomeShell> {
     );
 
     final sidebar = glass
-        ? SafeArea(
-            right: false,
-            child: Padding(
-              padding: EdgeInsets.fromLTRB(
-                compactH ? 8 : 12,
-                compactH ? 8 : 12,
-                4,
-                compactH ? 8 : 12,
-              ),
-              child: GlassSurface(
-                style: GlassSurfaceStyle.hybrid,
-                radius: compactH ? 20 : 24,
-                padding: EdgeInsets.symmetric(vertical: compactH ? 4 : 8),
-                child: rail,
-              ),
-            ),
+        ? _LiquidGlassSidebar(
+            extended: extended,
+            compactH: compactH,
+            currentIndex: currentIndex,
+            onTabChange: onTabChange,
+            leadingHeader: leadingHeader,
           )
         : SafeArea(
             right: false,
@@ -504,6 +495,182 @@ class _AdaptiveHomeShellState extends State<_AdaptiveHomeShell> {
           sidebar,
           Expanded(child: body),
         ],
+      ),
+    );
+  }
+}
+
+
+/// 液态玻璃模式专用侧边导航栏 — 替代 Material NavigationRail，保持与底栏胶囊一致的玻璃质感与配色。
+class _LiquidGlassSidebar extends StatelessWidget {
+  const _LiquidGlassSidebar({
+    required this.extended,
+    required this.compactH,
+    required this.currentIndex,
+    required this.onTabChange,
+    this.leadingHeader,
+  });
+
+  final bool extended;
+  final bool compactH;
+  final int currentIndex;
+  final ValueChanged<int> onTabChange;
+  final Widget? leadingHeader;
+
+  static const _items = [
+    (icon: Icons.home_outlined, activeIcon: Icons.home, label: '首页'),
+    (icon: Icons.bookmark_border, activeIcon: Icons.bookmark, label: '待读'),
+    (icon: Icons.person_outline, activeIcon: Icons.person, label: '我的'),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final glassTheme = context.liquidGlass;
+    final t = glassTheme.tokens;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final radius = extended ? 24.0 : (compactH ? 28.0 : 32.0);
+    final width = extended ? 204.0 : (compactH ? 66.0 : 76.0);
+
+    final activeFill = dark
+        ? Colors.white.withValues(alpha: 0.16)
+        : Colors.white.withValues(alpha: 0.78);
+    final activeBorder = dark
+        ? Colors.white.withValues(alpha: 0.24)
+        : Colors.white.withValues(alpha: 0.92);
+
+    return SafeArea(
+      right: false,
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(
+          compactH ? 10 : 12,
+          compactH ? 10 : 12,
+          4,
+          compactH ? 10 : 12,
+        ),
+        child: lg.GlassContainer(
+          width: width,
+          shape: lg.LiquidRoundedSuperellipse(borderRadius: radius),
+          quality: glassTheme.quality,
+          padding: EdgeInsets.symmetric(
+            horizontal: extended ? 10 : 6,
+            vertical: compactH ? 10 : 14,
+          ),
+          child: Column(
+            mainAxisAlignment:
+                compactH && !extended ? MainAxisAlignment.center : MainAxisAlignment.start,
+            children: [
+              if (leadingHeader != null) leadingHeader!,
+              for (int i = 0; i < _items.length; i++) ...[
+                if (i > 0) SizedBox(height: compactH ? 6 : 10),
+                _buildItem(
+                  context,
+                  index: i,
+                  item: _items[i],
+                  selected: i == currentIndex,
+                  activeFill: activeFill,
+                  activeBorder: activeBorder,
+                  activeColor: t.accent,
+                  inactiveColor: t.textMuted,
+                  dark: dark,
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildItem(
+    BuildContext context, {
+    required int index,
+    required ({IconData icon, IconData activeIcon, String label}) item,
+    required bool selected,
+    required Color activeFill,
+    required Color activeBorder,
+    required Color activeColor,
+    required Color inactiveColor,
+    required bool dark,
+  }) {
+    final color = selected ? activeColor : inactiveColor;
+    final showLabel = extended || !compactH || selected;
+
+    return Tooltip(
+      message: item.label,
+      waitDuration: const Duration(milliseconds: 500),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => onTabChange(index),
+        child: AnimatedContainer(
+          duration: AppMotion.fast,
+          curve: AppMotion.spatialCurve,
+          width: double.infinity,
+          padding: extended
+              ? const EdgeInsets.symmetric(horizontal: 14, vertical: 11)
+              : EdgeInsets.symmetric(horizontal: 4, vertical: compactH ? 9 : 10),
+          decoration: BoxDecoration(
+            color: selected ? activeFill : Colors.transparent,
+            borderRadius: BorderRadius.circular(extended ? 16 : 22),
+            border: selected
+                ? Border.all(color: activeBorder, width: 0.8)
+                : Border.all(color: Colors.transparent, width: 0.8),
+            boxShadow: selected
+                ? [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: dark ? 0.24 : 0.06),
+                      blurRadius: 10,
+                      offset: const Offset(0, 3),
+                    ),
+                  ]
+                : const [],
+          ),
+          child: extended
+              ? Row(
+                  children: [
+                    Icon(
+                      selected ? item.activeIcon : item.icon,
+                      size: 22,
+                      color: color,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        item.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: HIG.subhead,
+                          fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                          color: color,
+                        ),
+                      ),
+                    ),
+                  ],
+                )
+              : Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      selected ? item.activeIcon : item.icon,
+                      size: 22,
+                      color: color,
+                    ),
+                    if (showLabel) ...[
+                      const SizedBox(height: 3),
+                      Text(
+                        item.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                          color: color,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+        ),
       ),
     );
   }

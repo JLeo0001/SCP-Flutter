@@ -335,6 +335,46 @@ class _UserPageState extends State<UserPage>
     );
   }
 
+  /// 液态玻璃渲染质量：轻量省电 / 标准 / 高画质
+  void _showGlassQualityDialog() {
+    final current = AppTheme.glassQuality;
+    const options = [
+      (title: '轻量省电', desc: '原生磨砂模糊，零着色器，最省电且兼容性最佳', icon: Icons.bolt_rounded),
+      (title: '标准（推荐）', desc: '轻量片段着色器，兼顾通透质感与流畅帧率', icon: Icons.auto_fix_high_rounded),
+      (title: '高画质', desc: '完整折射与高光着色器，视觉最佳（推荐旗舰设备）', icon: Icons.diamond_outlined),
+    ];
+
+    showDialog(
+      context: context,
+      builder: (ctx) => AppGlassAlertDialog(
+        title: const Text('液态玻璃质量'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: List.generate(options.length, (i) {
+            final opt = options[i];
+            return AppGlassRadioTile<int>(
+              leading: Icon(opt.icon, size: 20),
+              title: Text(opt.title),
+              subtitle: Text(opt.desc),
+              value: i,
+              groupValue: current,
+              onChanged: (v) {
+                AppTheme.setGlassQuality(v!);
+                Navigator.pop(ctx);
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text('液态玻璃质量已切换为${AppTheme.glassQualityLabel}'),
+                    duration: const Duration(milliseconds: 900),
+                  ),
+                );
+              },
+            );
+          }),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -461,6 +501,13 @@ class _UserPageState extends State<UserPage>
               _showThemeStyleDialog,
               trailingValue: AppTheme.styleLabel,
             ),
+            if (AppTheme.isLiquidGlass)
+              _buildMenuItem(
+                Icons.tune_rounded,
+                '液态玻璃质量',
+                _showGlassQualityDialog,
+                trailingValue: AppTheme.glassQualityLabel,
+              ),
             _buildMenuItem(Icons.info_outline, '关于', () {
               Navigator.push(
                 context,
