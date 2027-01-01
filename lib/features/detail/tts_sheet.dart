@@ -16,6 +16,7 @@ class ReadingTtsSheet extends StatefulWidget {
   final VoidCallback onPrev;
   final VoidCallback onNext;
   final VoidCallback onStop;
+  final VoidCallback onOpenLexicon;
   final void Function({String? voice, double? speed, double? pitch}) onConfigChanged;
 
   const ReadingTtsSheet({
@@ -29,6 +30,7 @@ class ReadingTtsSheet extends StatefulWidget {
     required this.onPrev,
     required this.onNext,
     required this.onStop,
+    required this.onOpenLexicon,
     required this.onConfigChanged,
   });
 
@@ -146,6 +148,20 @@ class _ReadingTtsSheetState extends State<ReadingTtsSheet> {
                           ],
                         ),
                       ),
+                      TextButton.icon(
+                        style: TextButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                        ),
+                        onPressed: () {
+                          HapticFeedback.selectionClick();
+                          Navigator.pop(context);
+                          widget.onOpenLexicon();
+                        },
+                        icon: const Icon(Icons.menu_book_rounded, size: 16),
+                        label: const Text('词库'),
+                      ),
+                      const SizedBox(width: 4),
                       Tooltip(
                         message: '关闭',
                         child: InkWell(

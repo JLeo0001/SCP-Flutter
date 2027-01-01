@@ -16,6 +16,7 @@ import '../../core/services/database_helper.dart';
 import '../../core/services/local_font_server.dart';
 import '../../core/services/local_tts_server.dart';
 import '../../core/services/lvdou_tts_engine.dart';
+import '../../core/services/tts_lexicon_store.dart';
 import '../../core/services/preference_service.dart';
 import '../../core/services/wikidot_client.dart';
 import '../../core/utils/chinese_converter.dart';
@@ -26,6 +27,7 @@ import '../user/favorite_list_page.dart';
 import 'reading_settings.dart';
 import 'selection_menu.dart';
 import 'toc_sheet.dart';
+import 'tts_lexicon_page.dart';
 import 'tts_sheet.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart' as lg;
 import '../../core/theme/hig_layout.dart';
@@ -1569,10 +1571,11 @@ $content
 
   // ═══ 离线朗读（绿豆 TTS） ═══
 
-  String _ttsConfigJson() => jsonEncode({
+  Future<String> _ttsConfigJsonAsync() async => jsonEncode({
         'voice': PreferenceService.getTtsVoice(),
         'speed': PreferenceService.getTtsSpeed(),
         'pitchOffset': PreferenceService.getTtsPitch(),
+        'lexicon': await TtsLexiconStore.loadActiveRuntimeMaps(),
       });
 
   Future<void> _ttsTogglePlay() async {
@@ -1606,7 +1609,7 @@ $content
     }
     try {
       await c.runJavaScript(
-        'window.__lvdou && window.__lvdou.start(${jsonEncode(baseUrl)}, ${_ttsConfigJson()})',
+        'window.__lvdou && window.__lvdou.start(${jsonEncode(baseUrl)}, ${await _ttsConfigJsonAsync()})',
       );
     } catch (e) {
       _ttsState.value = LvdouTtsState(status: 'error', error: '启动朗读失败: $e');
@@ -1634,15 +1637,24 @@ $content
     }
   }
 
-  void _ttsUpdateConfig({String? voice, double? speed, double? pitch}) {
+  Future<void> _ttsUpdateConfig({String? voice, double? speed, double? pitch}) async {
     if (voice != null) PreferenceService.setTtsVoice(voice);
     if (speed != null) PreferenceService.setTtsSpeed(speed);
     if (pitch != null) PreferenceService.setTtsPitch(pitch);
     try {
-      _webController?.runJavaScript(
-        'window.__lvdou && window.__lvdou.updateConfig(${_ttsConfigJson()})',
+      final cfg = await _ttsConfigJsonAsync();
+      await _webController?.runJavaScript(
+        'window.__lvdou && window.__lvdou.updateConfig($cfg)',
       );
     } catch (_) {}
+  }
+
+  Future<void> _openTtsLexicon() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const TtsLexiconPage()),
+    );
+    await _ttsUpdateConfig();
   }
 
   Future<void> _showTtsSheet() async {
@@ -1664,6 +1676,7 @@ $content
         onPrev: _ttsPrev,
         onNext: _ttsNext,
         onStop: _ttsStop,
+        onOpenLexicon: _openTtsLexicon,
         onConfigChanged: _ttsUpdateConfig,
       ),
     );

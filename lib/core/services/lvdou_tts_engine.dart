@@ -142,7 +142,7 @@ String buildLvdouTtsRuntimeJs() {
   var curIdx = 0;
   var runId = 0;
   var status = 'idle';
-  var cfg = { voice: 'lvdou', speed: 1.0, pitchOffset: 0.0 };
+  var cfg = { voice: 'lvdou', speed: 1.0, pitchOffset: 0.0, lexicon: [], lexVer: 0 };
   var prefetch = { key: '', promise: null };
 
   function ensureAudioCtx() {
@@ -203,17 +203,56 @@ String buildLvdouTtsRuntimeJs() {
     return ptr;
   }
 
+  function escapeRegExp(s) {
+    return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  }
+
+  function applyLexiconReplace(text) {
+    var list = cfg.lexicon || [];
+    for (var i = 0; i < list.length; i++) {
+      var item = list[i];
+      if (!item || item.m !== 'replace' || !item.s) continue;
+      var s = item.s, t = item.t || '';
+      var isAsciiWord = /^[A-Za-z0-9_]+$/.test(s);
+      var re = new RegExp(isAsciiWord ? '\\b' + escapeRegExp(s) + '\\b' : escapeRegExp(s), isAsciiWord ? 'gi' : 'g');
+      text = text.replace(re, t);
+    }
+    return text;
+  }
+
+  function convertSegmentWithPinyinLexicon(ex, seg, pyList) {
+    if (!seg) return '';
+    for (var i = 0; i < pyList.length; i++) {
+      var item = pyList[i];
+      if (!item || !item.s) continue;
+      var idx = seg.indexOf(item.s);
+      if (idx >= 0) {
+        var left = convertSegmentWithPinyinLexicon(ex, seg.slice(0, idx), pyList);
+        var right = convertSegmentWithPinyinLexicon(ex, seg.slice(idx + item.s.length), pyList);
+        return [left, item.t, right].filter(Boolean).join(' ').trim();
+      }
+    }
+    var trimmed = seg.trim();
+    if (!trimmed) return '';
+    var len = ex.g2p_convert(passText(ex, trimmed));
+    if (len <= 0) return '';
+    return dec.decode(new Uint8Array(ex.memory.buffer, ex.g2p_out_ptr(), len)).trim();
+  }
+
   function preprocessScpText(raw) {
     if (!raw) return '';
-    return String(raw)
+    var text = String(raw)
       .replace(/\u2588+/g, ' 涂黑 ')
       .replace(/\[数据删除\]/g, ' 数据删除 ')
       .replace(/\[已编辑\]/g, ' 已编辑 ')
       .replace(/\[已删节\]/g, ' 已删节 ')
       .replace(/\[\s*访问\s*\]/g, '')
       .replace(/[\r\t]+/g, ' ')
-      .replace(/\s{2,}/g, ' ')
+      .replace(/\s{2,}/g, ' ');
+    text = applyLexiconReplace(text);
+    return text
       .replace(/([A-Za-z0-9])-([A-Za-z0-9])/g, '$1 $2')
+      .replace(/\s{2,}/g, ' ')
       .trim();
   }
 
@@ -224,15 +263,18 @@ String buildLvdouTtsRuntimeJs() {
 
   function toReading(ex, text) {
     var parts = splitSentences(text);
+    var pyList = (cfg.lexicon || []).filter(function(it){ return it && it.m === 'pinyin' && it.s && it.t; });
     var out = [];
     for (var i = 0; i < parts.length; i++) {
       var s = parts[i].trim();
       if (!s) continue;
-      var len = ex.g2p_convert(passText(ex, s));
-      if (len > 0) {
-        var py = dec.decode(new Uint8Array(ex.memory.buffer, ex.g2p_out_ptr(), len)).trim();
-        if (/[a-z]/i.test(py)) out.push(py);
-      }
+      var py = pyList.length
+        ? convertSegmentWithPinyinLexicon(ex, s, pyList)
+        : (function(){
+            var len = ex.g2p_convert(passText(ex, s));
+            return len > 0 ? dec.decode(new Uint8Array(ex.memory.buffer, ex.g2p_out_ptr(), len)).trim() : '';
+          })();
+      if (/[a-z]/i.test(py)) out.push(py);
     }
     return out.join('\n');
   }
@@ -389,7 +431,7 @@ String buildLvdouTtsRuntimeJs() {
   }
 
   function cacheKey(idx) {
-    return idx + '|' + cfg.voice + '|' + cfg.speed.toFixed(2) + '|' + cfg.pitchOffset.toFixed(1);
+    return idx + '|' + cfg.voice + '|' + cfg.speed.toFixed(2) + '|' + cfg.pitchOffset.toFixed(1) + '|' + cfg.lexVer;
   }
 
   function previewOf(text) {
@@ -491,6 +533,10 @@ String buildLvdouTtsRuntimeJs() {
         if (options.voice) cfg.voice = options.voice;
         if (typeof options.speed === 'number') cfg.speed = options.speed;
         if (typeof options.pitchOffset === 'number') cfg.pitchOffset = options.pitchOffset;
+        if (Array.isArray(options.lexicon)) {
+          cfg.lexicon = options.lexicon;
+          cfg.lexVer++;
+        }
       }
       prefetch = { key: '', promise: null };
     },
