@@ -1248,7 +1248,7 @@ class AppGlassSwitch extends StatelessWidget {
     return lg.GlassSwitch(
       value: value,
       onChanged: onChanged,
-      quality: context.liquidGlass.quality,
+      quality: context.liquidGlass.scrollableQuality,
     );
   }
 }
@@ -1295,7 +1295,7 @@ class AppGlassSlider extends StatelessWidget {
       label: label,
       onChanged: onChanged,
       onChangeEnd: onChangeEnd,
-      quality: context.liquidGlass.quality,
+      quality: context.liquidGlass.scrollableQuality,
     );
   }
 }
@@ -1325,7 +1325,7 @@ class AppGlassCheckbox extends StatelessWidget {
           height: 28,
           padding: const EdgeInsets.all(4),
           shape: const lg.LiquidRoundedSuperellipse(borderRadius: 9),
-          quality: context.liquidGlass.quality,
+          quality: context.liquidGlass.scrollableQuality,
           child: on
               ? Icon(Icons.check, size: 20, color: t.accent)
               : const SizedBox.expand(),
@@ -1837,7 +1837,7 @@ class AppGlassTabBar extends StatelessWidget implements PreferredSizeWidget {
       child: lg.GlassContainer(
         padding: EdgeInsets.zero,
         shape: const lg.LiquidRoundedSuperellipse(borderRadius: 18),
-        quality: context.liquidGlass.quality,
+        quality: context.liquidGlass.scrollableQuality,
         child: TabBar(
           controller: controller,
           isScrollable: isScrollable,
@@ -1984,7 +1984,7 @@ class AppGlassSwitchTile extends StatelessWidget {
       trailing: lg.GlassSwitch(
         value: value,
         onChanged: onChanged,
-        quality: context.liquidGlass.quality,
+        quality: context.liquidGlass.scrollableQuality,
       ),
     );
   }
@@ -2128,7 +2128,7 @@ Widget _buildAppGlassButton({
       enabled: onPressed != null,
       label: label,
       style: glassStyle,
-      quality: context.liquidGlass.quality,
+      quality: context.liquidGlass.scrollableQuality,
       shape: lg.LiquidRoundedSuperellipse(borderRadius: radius),
       width: width,
       height: h,
