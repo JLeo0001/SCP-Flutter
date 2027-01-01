@@ -55,6 +55,16 @@ class PreferenceService {
   static double getAutoScrollSpeed() => _prefs.getDouble('auto_scroll_speed') ?? 2.0;
   static void setAutoScrollSpeed(double v) => _prefs.setDouble('auto_scroll_speed', v);
 
+  // ── 离线朗读（绿豆 TTS） ──
+  static String getTtsVoice() => _prefs.getString('tts_voice') ?? 'lvdou';
+  static void setTtsVoice(String v) => _prefs.setString('tts_voice', v);
+
+  static double getTtsSpeed() => _prefs.getDouble('tts_speed') ?? 1.0;
+  static void setTtsSpeed(double v) => _prefs.setDouble('tts_speed', v);
+
+  static double getTtsPitch() => _prefs.getDouble('tts_pitch') ?? 0.0;
+  static void setTtsPitch(double v) => _prefs.setDouble('tts_pitch', v);
+
   // ── 常亮(防止休眠) ──
   static bool getKeepScreenOn() => _prefs.getBool('keep_screen_on') ?? false;
   static void setKeepScreenOn(bool v) => _prefs.setBool('keep_screen_on', v);

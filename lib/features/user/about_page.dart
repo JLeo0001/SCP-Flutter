@@ -200,6 +200,9 @@ class _AboutPageState extends State<AboutPage> {
                     'https://creativecommons.org/licenses/by-sa/3.0/deed.zh\n\n'
                     '简繁转换词典基于 OpenCC（Apache-2.0）\n'
                     'https://github.com/BYVoid/OpenCC\n\n'
+                    '离线朗读引擎基于 绿豆 TTS（MIT，源码）与芝麻 TTS 拼音模型\n'
+                    'https://github.com/di404/lvdou-tts\n'
+                    '语音及拼音模型基于标贝 BZNSYP 语料与 pypinyin 词典，仅限非商业用途\n\n'
                     '欲了解更多信息，查看授权指南：\n'
                     'http://scp-wiki-cn.wikidot.com/licensing-guide',
                     style: TextStyle(fontSize: 13, height: 1.5, color: cs.onSurface.withValues(alpha: 0.8)),

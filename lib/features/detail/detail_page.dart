@@ -14,6 +14,8 @@ import '../../core/backend/backend_service.dart';
 import '../../core/backend/backend_types.dart';
 import '../../core/services/database_helper.dart';
 import '../../core/services/local_font_server.dart';
+import '../../core/services/local_tts_server.dart';
+import '../../core/services/lvdou_tts_engine.dart';
 import '../../core/services/preference_service.dart';
 import '../../core/services/wikidot_client.dart';
 import '../../core/utils/chinese_converter.dart';
@@ -24,6 +26,7 @@ import '../user/favorite_list_page.dart';
 import 'reading_settings.dart';
 import 'selection_menu.dart';
 import 'toc_sheet.dart';
+import 'tts_sheet.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart' as lg;
 import '../../core/theme/hig_layout.dart';
 import '../../core/theme/liquid_glass.dart';
@@ -63,6 +66,8 @@ class _DetailPageState extends State<DetailPage> with WidgetsBindingObserver, Ro
   int _readingPct = -1; // 阅读进度百分比（Reader 通道上报，-1=未上报/页面不可滚动）
   List<TocItem> _toc = []; // 文档目录（h1-h3），由页面 JS 上报
   final ValueNotifier<int> _tocActive = ValueNotifier<int>(-1);
+  final ValueNotifier<LvdouTtsState> _ttsState =
+      ValueNotifier<LvdouTtsState>(const LvdouTtsState());
   bool _tocSidebarOpen = false; // 当前章节索引
   static const MethodChannel _selectionGate =
       MethodChannel('scp_app/selection_gate'); // 原生层吞掉系统选择菜单
@@ -118,6 +123,8 @@ class _DetailPageState extends State<DetailPage> with WidgetsBindingObserver, Ro
     _setSelectionGate(false);
     _stopAutoScroll();
     _stopPositionTimer(saveFinal: true);
+    _ttsStop(silent: true);
+    _ttsState.dispose();
     _tocActive.dispose();
     _selection.dispose();
     // 离开阅读页时清除常亮窗口标志
@@ -218,6 +225,7 @@ class _DetailPageState extends State<DetailPage> with WidgetsBindingObserver, Ro
     _readingPct = 0;
     _toc = [];
     _tocActive.value = -1;
+    _ttsState.value = const LvdouTtsState();
     final ctrl = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
       ..addJavaScriptChannel('Reader', onMessageReceived: _onReaderMessage)
@@ -501,6 +509,13 @@ $customFontFaces
     padding: 4px 6px;
     border-radius: 8px;
     font-size: 0.92em;
+  }
+  /* ── 离线朗读（绿豆 TTS）当前段落高亮 ── */
+  ._tts-active {
+    background: ${isDark ? 'rgba(90, 165, 255, 0.16)' : 'rgba(0, 122, 255, 0.10)'} !important;
+    box-shadow: 0 0 0 6px ${isDark ? 'rgba(90, 165, 255, 0.16)' : 'rgba(0, 122, 255, 0.10)'};
+    border-radius: 8px;
+    transition: background 0.22s ease, box-shadow 0.22s ease;
   }
   /* ── 防超宽:行内固定宽度元素一律压回可视宽度,页面永不横向溢出 ── */
   html, body { overflow-x: hidden; }
@@ -1239,6 +1254,7 @@ document.addEventListener('click',function(e){
   if(p&&p.style.display!=='none'&&!p.contains(e.target)&&!e.target.closest('.footnoteref')){p.remove();}
 });
 $darkFixJs
+${buildLvdouTtsRuntimeJs()}
 </script></head><body>
 <div id="_progress"></div>
 <div id="_ruler"></div>
@@ -1451,6 +1467,9 @@ $content
         final idx = (data['idx'] as num?)?.toInt() ?? -1;
         if (idx != _tocActive.value) _tocActive.value = idx;
         break;
+      case 'tts': // 离线朗读状态变化（绿豆 TTS）
+        _ttsState.value = LvdouTtsState.fromMap(data);
+        break;
     }
   }
 
@@ -1546,6 +1565,108 @@ $content
     try {
       c.runJavaScript('window.__tocGo && window.__tocGo(${jsonEncode(id)})');
     } catch (_) {}
+  }
+
+  // ═══ 离线朗读（绿豆 TTS） ═══
+
+  String _ttsConfigJson() => jsonEncode({
+        'voice': PreferenceService.getTtsVoice(),
+        'speed': PreferenceService.getTtsSpeed(),
+        'pitchOffset': PreferenceService.getTtsPitch(),
+      });
+
+  Future<void> _ttsTogglePlay() async {
+    final c = _webController;
+    if (c == null) return;
+    final st = _ttsState.value;
+    if (st.isPlaying) {
+      try {
+        await c.runJavaScript('window.__lvdou && window.__lvdou.pause()');
+      } catch (_) {}
+      return;
+    }
+    if (st.isPaused) {
+      try {
+        await c.runJavaScript('window.__lvdou && window.__lvdou.resume()');
+      } catch (_) {}
+      return;
+    }
+    // 首次或停止后重新开始：先确保本地 129 KB 模型服务已启动
+    if (_autoScrolling) {
+      _stopAutoScroll();
+      if (mounted) setState(() {});
+    }
+    final baseUrl = await LocalTtsServer.instance.ensureBaseUrl();
+    if (baseUrl == null) {
+      _ttsState.value = const LvdouTtsState(
+        status: 'error',
+        error: '无法启动本地离线语音服务',
+      );
+      return;
+    }
+    try {
+      await c.runJavaScript(
+        'window.__lvdou && window.__lvdou.start(${jsonEncode(baseUrl)}, ${_ttsConfigJson()})',
+      );
+    } catch (e) {
+      _ttsState.value = LvdouTtsState(status: 'error', error: '启动朗读失败: $e');
+    }
+  }
+
+  void _ttsPrev() {
+    try {
+      _webController?.runJavaScript('window.__lvdou && window.__lvdou.prev()');
+    } catch (_) {}
+  }
+
+  void _ttsNext() {
+    try {
+      _webController?.runJavaScript('window.__lvdou && window.__lvdou.next()');
+    } catch (_) {}
+  }
+
+  void _ttsStop({bool silent = false}) {
+    try {
+      _webController?.runJavaScript('window.__lvdou && window.__lvdou.stop()');
+    } catch (_) {}
+    if (!silent && mounted) {
+      _ttsState.value = const LvdouTtsState();
+    }
+  }
+
+  void _ttsUpdateConfig({String? voice, double? speed, double? pitch}) {
+    if (voice != null) PreferenceService.setTtsVoice(voice);
+    if (speed != null) PreferenceService.setTtsSpeed(speed);
+    if (pitch != null) PreferenceService.setTtsPitch(pitch);
+    try {
+      _webController?.runJavaScript(
+        'window.__lvdou && window.__lvdou.updateConfig(${_ttsConfigJson()})',
+      );
+    } catch (_) {}
+  }
+
+  Future<void> _showTtsSheet() async {
+    final h = MediaQuery.sizeOf(context).height;
+    await showAppGlassBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      constraints: BoxConstraints(
+        maxHeight: h * (context.isCompactHeight ? 0.90 : 0.78),
+      ),
+      builder: (_) => ReadingTtsSheet(
+        docTitle: widget.title,
+        state: _ttsState,
+        initialVoice: PreferenceService.getTtsVoice(),
+        initialSpeed: PreferenceService.getTtsSpeed(),
+        initialPitch: PreferenceService.getTtsPitch(),
+        onTogglePlay: _ttsTogglePlay,
+        onPrev: _ttsPrev,
+        onNext: _ttsNext,
+        onStop: _ttsStop,
+        onConfigChanged: _ttsUpdateConfig,
+      ),
+    );
   }
 
   Widget _buildExitBtn() {
@@ -1920,6 +2041,19 @@ $content
             ? _buildFloatingGlassTitle(context, pal)
             : Text(widget.title, maxLines: 1, overflow: TextOverflow.ellipsis),
         actions: [
+          ValueListenableBuilder<LvdouTtsState>(
+            valueListenable: _ttsState,
+            builder: (_, s, __) => AppGlassIconButton(
+              icon: Icon(
+                s.isPlaying
+                    ? Icons.graphic_eq_rounded
+                    : (s.isActive ? Icons.pause_circle_outline_rounded : Icons.headphones_rounded),
+                size: 20,
+              ),
+              tooltip: s.isActive ? '离线朗读控制' : '离线朗读（绿豆 TTS）',
+              onPressed: _showTtsSheet,
+            ),
+          ),
           if (_toc.length >= 2)
             AppGlassIconButton(icon: const Icon(Icons.list_alt, size: 20), tooltip: '目录', onPressed: _showToc),
           if (AiSettingsStore.available(AiSettingsStore.loadSync()))

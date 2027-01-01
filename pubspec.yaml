@@ -1,7 +1,7 @@
 name: scp_app
 description: SCP基金会 - 中分网站移动端阅读工具
 publish_to: 'none'
-version: 1.0.3+4
+version: 1.0.2+2
 
 environment:
   sdk: '>=3.12.0 <4.0.0'
@@ -56,3 +56,4 @@ flutter:
     - assets/scp.db
     - assets/icons/
     - assets/data/
+    - assets/tts/
