@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import '../../core/services/preference_service.dart';
+import '../../core/services/update_service.dart';
 import '../../core/services/wikidot_client.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/hig_layout.dart';
 import '../../core/theme/liquid_glass.dart';
+import 'update_dialog.dart';
 
 /// 设置页 — Apple HIG Inset Grouped 分组排版
 class SettingsPage extends StatefulWidget {
@@ -16,12 +18,25 @@ class SettingsPage extends StatefulWidget {
 class _SettingsPageState extends State<SettingsPage> {
   bool _hideFinished = false;
   double _textSize = 16;
+  bool _autoCheckUpdate = true;
+  bool _checkingUpdate = false;
 
   @override
   void initState() {
     super.initState();
     _hideFinished = PreferenceService.getHideFinished();
     _textSize = (double.tryParse(PreferenceService.getDetailTextSize().replaceAll('px', '')) ?? 16).clamp(12, 32);
+    _autoCheckUpdate = PreferenceService.getAutoCheckUpdate();
+  }
+
+  Future<void> _handleCheckUpdate() async {
+    if (_checkingUpdate) return;
+    setState(() => _checkingUpdate = true);
+    try {
+      await checkAndPromptUpdate(context, silent: false);
+    } finally {
+      if (mounted) setState(() => _checkingUpdate = false);
+    }
   }
 
   void _showFontSizeDialog() {
@@ -162,6 +177,55 @@ class _SettingsPageState extends State<SettingsPage> {
                         onTap: snap.probing
                             ? null
                             : () => WikidotClient.instance.probeAllMirrors(force: true),
+                      ),
+                    ],
+                  );
+                },
+              ),
+              const SizedBox(height: HIG.groupSpacing),
+              const HigSectionHeader(title: '应用更新'),
+              Builder(
+                builder: (context) {
+                  final cs = Theme.of(context).colorScheme;
+                  final source = UpdateService.instance.selectedSource;
+                  return HigGroupedSection(
+                    dividerIndent: 16,
+                    children: [
+                      AppGlassSwitchTile(
+                        title: const Text('启动时自动检查更新'),
+                        subtitle: const Text('仅比对 GitHub Releases 最新正式版，有新版时提示'),
+                        value: _autoCheckUpdate,
+                        onChanged: (v) {
+                          PreferenceService.setAutoCheckUpdate(v);
+                          setState(() => _autoCheckUpdate = v);
+                        },
+                      ),
+                      AppGlassListTile(
+                        title: const Text('更新下载源'),
+                        subtitle: Text(
+                          '${source.name} · ${source.displayUrl}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        trailing: const Icon(Icons.chevron_right, size: 18),
+                        onTap: () async {
+                          final picked = await showDownloadSourcePicker(context);
+                          if (picked != null && mounted) {
+                            setState(() {});
+                          }
+                        },
+                      ),
+                      AppGlassListTile(
+                        title: Text(_checkingUpdate ? '正在检查更新…' : '立即检查更新'),
+                        subtitle: const Text('手动检查 GitHub Releases 最新正式版'),
+                        trailing: _checkingUpdate
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: AppGlassCircularProgressIndicator(strokeWidth: 2),
+                              )
+                            : Icon(Icons.system_update_rounded, size: 20, color: cs.primary),
+                        onTap: _checkingUpdate ? null : _handleCheckUpdate,
                       ),
                     ],
                   );

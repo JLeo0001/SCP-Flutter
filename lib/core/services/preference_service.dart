@@ -308,4 +308,24 @@ class PreferenceService {
   /// 联网状态下优先使用离线数据（省流量、更快）
   static bool getPreferOffline() => _prefs.getBool('prefer_offline') ?? true;
   static void setPreferOffline(bool v) => _prefs.setBool('prefer_offline', v);
+
+  // ═══════════════════════════════════════
+  //  应用更新设置
+  // ═══════════════════════════════════════
+
+  /// 启动时自动检查 GitHub Release 最新正式版
+  static bool getAutoCheckUpdate() => _prefs.getBool('auto_check_update') ?? true;
+  static void setAutoCheckUpdate(bool v) => _prefs.setBool('auto_check_update', v);
+
+  /// 更新下载源 ID（默认 github_direct）
+  static String getUpdateDownloadSource() =>
+      _prefs.getString('update_download_source') ?? 'github_direct';
+  static void setUpdateDownloadSource(String id) =>
+      _prefs.setString('update_download_source', id);
+
+  /// 用户在自动提示中选择忽略的版本号
+  static String getIgnoredUpdateVersion() =>
+      _prefs.getString('ignored_update_version') ?? '';
+  static void setIgnoredUpdateVersion(String v) =>
+      _prefs.setString('ignored_update_version', v);
 }

@@ -8,10 +8,13 @@ import 'core/theme/hig_layout.dart';
 import 'core/theme/liquid_glass.dart';
 import 'core/theme/shadcn_shell.dart';
 import 'core/backend/backend_service.dart';
+import 'core/services/preference_service.dart';
+import 'core/services/update_service.dart';
 import 'core/utils/route_observer.dart';
 import 'features/home/home_page.dart';
 import 'features/later/later_page.dart';
 import 'features/user/user_page.dart';
+import 'features/user/update_dialog.dart';
 
 /// 主应用 — 支持平滑日夜/风格切换、HIG 尺寸类别自适应导航与统一流体动效
 class ScpApp extends StatefulWidget {
@@ -288,7 +291,7 @@ class _ThemeApp extends StatelessWidget {
 /// HIG 自适应导航壳：
 /// - 紧凑宽度（手机竖屏）：底部 Tab 栏（液态玻璃使用 GlassTabBar.bottom，默认使用 M3 NavigationBar）
 /// - 常规宽屏（平板/横屏/桌面）：自动切换为左侧 Sidebar（NavigationRail），遵循 Apple HIG Layout 建议
-class _AdaptiveHomeShell extends StatelessWidget {
+class _AdaptiveHomeShell extends StatefulWidget {
   const _AdaptiveHomeShell({
     required this.glass,
     required this.currentIndex,
@@ -302,8 +305,34 @@ class _AdaptiveHomeShell extends StatelessWidget {
   final List<Widget> pages;
 
   @override
+  State<_AdaptiveHomeShell> createState() => _AdaptiveHomeShellState();
+}
+
+class _AdaptiveHomeShellState extends State<_AdaptiveHomeShell> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _scheduleAutoUpdateCheck();
+    });
+  }
+
+  Future<void> _scheduleAutoUpdateCheck() async {
+    if (!PreferenceService.getAutoCheckUpdate()) return;
+    if (UpdateService.instance.hasAutoChecked) return;
+    UpdateService.instance.markAutoChecked();
+    await Future<void>.delayed(const Duration(milliseconds: 1200));
+    if (!mounted) return;
+    await checkAndPromptUpdate(context, silent: true);
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final body = AppAnimatedTabSwitcher(index: currentIndex, children: pages);
+    final glass = widget.glass;
+    final currentIndex = widget.currentIndex;
+    final onTabChange = widget.onTabChange;
+    final body =
+        AppAnimatedTabSwitcher(index: currentIndex, children: widget.pages);
 
     if (context.useSidebarNavigation) {
       return _buildSidebarShell(context, body);
@@ -366,6 +395,9 @@ class _AdaptiveHomeShell extends StatelessWidget {
   /// - 手机横屏 / 中等宽屏：紧凑 NavigationRail（短高屏居中排布，避免底栏占用纵向空间）
   /// - 大屏平板 / 桌面（>= 1024pt）：展开式 Sidebar（图标 + 文字并排 + 顶部品牌标头）
   Widget _buildSidebarShell(BuildContext context, Widget body) {
+    final glass = widget.glass;
+    final currentIndex = widget.currentIndex;
+    final onTabChange = widget.onTabChange;
     final extended = context.useExtendedSidebar;
     final compactH = context.isCompactHeight;
     final cs = Theme.of(context).colorScheme;
