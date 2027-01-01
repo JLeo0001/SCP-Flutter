@@ -8,6 +8,13 @@ allprojects {
 rootProject.layout.buildDirectory.set(file("../build"))
 subprojects {
     project.layout.buildDirectory.set(rootProject.layout.buildDirectory.dir(project.name))
+    // 部分插件把 compileSdk 钉在旧版本（如 dynamic_color 1.x = 31），低于其 androidx 依赖要求。
+    // 统一提升到 Flutter 3.50 默认的 36，避免 CheckAarMetadata 失败。
+    afterEvaluate {
+        if (it.hasProperty('android')) {
+            it.android.compileSdk = 36
+        }
+    }
 }
 subprojects {
     project.evaluationDependsOn(":app")
