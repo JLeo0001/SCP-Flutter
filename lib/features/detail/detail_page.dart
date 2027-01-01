@@ -128,8 +128,7 @@ class _DetailPageState extends State<DetailPage> with WidgetsBindingObserver, Ro
     super.dispose();
   }
 
-  String get _cleanLink =>
-      widget.link.startsWith('/') ? widget.link.substring(1) : widget.link;
+  String get _cleanLink => widget.link.replaceFirst(RegExp(r'^/+'), '');
 
   /// 检测文本是否已经是繁体中文
   bool _isTraditionalText(String text) {
@@ -1607,7 +1606,7 @@ $content
   }
 
   void _copyLink() {
-    Clipboard.setData(ClipboardData(text: '${SCPConstants.scpSiteUrl}/${widget.link}'));
+    Clipboard.setData(ClipboardData(text: '${SCPConstants.scpSiteUrl}/$_cleanLink'));
     _snack('链接已复制');
   }
   void _snack(String m, {SnackBarAction? action}) =>
@@ -1710,7 +1709,7 @@ $content
           id: 'f${DateTime.now().microsecondsSinceEpoch}',
           content: text,
           source: widget.title,
-          link: '${SCPConstants.scpSiteUrl}/${widget.link}',
+          link: '${SCPConstants.scpSiteUrl}/$_cleanLink',
           createdAt: DateTime.now().millisecondsSinceEpoch,
         ));
         _snack(added ? '已加入自由收藏' : '已收藏过该选段',

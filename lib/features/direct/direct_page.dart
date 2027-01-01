@@ -45,29 +45,37 @@ class _DirectPageState extends State<DirectPage> {
       return;
     }
 
-    final link = 'scp-${_cn ? 'cn-' : ''}$_number${_joke ? '-j' : ''}';
+    final rawSlug = 'scp-${_cn ? 'cn-' : ''}$_number${_joke ? '-j' : ''}';
+    final paddedNumber = _number.length < 3 ? _number.padLeft(3, '0') : _number;
+    final paddedSlug = 'scp-${_cn ? 'cn-' : ''}$paddedNumber${_joke ? '-j' : ''}';
 
-    // 本地数据库查找
+    // 本地数据库精确按文档链接查找，避免模糊搜索标题误匹配到艺术页/衍生页
     try {
-      final titleSearch = _cn ? 'SCP-CN-$_number' : 'SCP-$_number';
-      final results = await DatabaseHelper.searchScpByTitle(titleSearch);
-      if (results.isNotEmpty && mounted) {
+      var match = await DatabaseHelper.getScpByLink('/$rawSlug');
+      if (match == null && paddedSlug != rawSlug) {
+        match = await DatabaseHelper.getScpByLink('/$paddedSlug');
+      }
+      if (match != null && mounted) {
+        final matched = match;
         Navigator.push(
           context,
           MaterialPageRoute(
-            builder: (_) => DetailPage(link: results.first.link, title: results.first.title),
+            builder: (_) => DetailPage(link: matched.link, title: matched.title),
           ),
         );
         return;
       }
     } catch (_) {}
 
-    // 从 Wikidot 直接访问
+    // 本地未收录时，直接按精确文档路径访问 Wikidot
     if (mounted) {
-      final title = 'SCP${_cn ? '-CN' : ''}-$_number${_joke ? '-J' : ''}';
+      final targetSlug = paddedSlug;
+      final title = 'SCP${_cn ? '-CN' : ''}-$paddedNumber${_joke ? '-J' : ''}';
       Navigator.push(
         context,
-        MaterialPageRoute(builder: (_) => DetailPage(link: link, title: title)),
+        MaterialPageRoute(
+          builder: (_) => DetailPage(link: '/$targetSlug', title: title),
+        ),
       );
     }
   }
@@ -90,7 +98,7 @@ class _DirectPageState extends State<DirectPage> {
                 width: double.infinity,
                 padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
                 decoration: BoxDecoration(
-                  color: cs.surfaceContainerHighest.withOpacity(0.3),
+                  color: cs.surfaceContainerHighest.withValues(alpha: 0.3),
                   borderRadius: BorderRadius.circular(16),
                 ),
                 child: Text(
