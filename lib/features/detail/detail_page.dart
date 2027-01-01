@@ -1460,10 +1460,14 @@ $content
   Future<void> _showSettings() async {
     _stopAutoScroll();
 
+    final h = MediaQuery.sizeOf(context).height;
     await showAppGlassBottomSheet(
       context: context,
       isScrollControlled: true,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      showDragHandle: true,
+      constraints: BoxConstraints(
+        maxHeight: h * (context.isCompactHeight ? 0.92 : 0.82),
+      ),
       builder: (_) => ReadingSettingsPanel(
         onChanged: (SettingChange type) {
           setState(() {});

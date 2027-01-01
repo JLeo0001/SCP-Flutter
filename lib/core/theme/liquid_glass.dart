@@ -1464,10 +1464,11 @@ class AppGlassAlertDialog extends StatelessWidget {
       backgroundColor: Colors.transparent,
       elevation: 0,
       insetPadding: const EdgeInsets.symmetric(horizontal: 40, vertical: 24),
-      child: lg.GlassContainer(
-        padding: const EdgeInsets.all(24),
-        shape: const lg.LiquidRoundedSuperellipse(borderRadius: 28),
-        quality: lg.GlassQuality.standard,
+      child: RepaintBoundary(
+        child: lg.GlassContainer(
+          padding: const EdgeInsets.all(24),
+          shape: const lg.LiquidRoundedSuperellipse(borderRadius: 28),
+          quality: lg.GlassQuality.minimal,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1495,6 +1496,7 @@ class AppGlassAlertDialog extends StatelessWidget {
               ),
             ],
           ],
+        ),
         ),
       ),
     );
@@ -1699,7 +1701,7 @@ class AppGlassActionChip extends StatelessWidget {
       labelStyle: labelStyle,
       onTap: onPressed,
       selectedColor: backgroundColor,
-      quality: lg.GlassQuality.standard,
+      quality: lg.GlassQuality.minimal,
     );
   }
 }
@@ -1739,7 +1741,7 @@ class AppGlassChoiceChip extends StatelessWidget {
       selected: selected,
       selectedColor: selectedColor,
       onTap: onSelected == null ? null : () => onSelected!(!selected),
-      quality: lg.GlassQuality.standard,
+      quality: lg.GlassQuality.minimal,
     );
   }
 }
@@ -1785,7 +1787,8 @@ class AppGlassTabBar extends StatelessWidget implements PreferredSizeWidget {
   }
 }
 
-/// 底部弹层：玻璃模式下把 Material 弹层的背景换成 GlassContainer，其余主题原样。
+/// 底部弹层：玻璃模式下使用轻量高帧率 GlassContainer（minimal + RepaintBoundary）
+/// 并统一配备丝滑的 iOS 风格弹出/收起曲线与顶部拖拽条，避免在 WebView 之上掉帧。
 Future<T?> showAppGlassBottomSheet<T>({
   required BuildContext context,
   required WidgetBuilder builder,
@@ -1804,51 +1807,72 @@ Future<T?> showAppGlassBottomSheet<T>({
       : (screenSize.width >= 680
           ? const BoxConstraints(maxWidth: 560)
           : null);
+  const sheetAnim = AnimationStyle(
+    duration: Duration(milliseconds: 340),
+    reverseDuration: Duration(milliseconds: 240),
+    curve: Curves.easeOutCubic,
+    reverseCurve: Curves.easeInCubic,
+  );
   if (!glass) {
     return showModalBottomSheet<T>(
       context: context,
       isScrollControlled: isScrollControlled,
-      shape: shape,
+      enableDrag: true,
+      sheetAnimationStyle: sheetAnim,
+      shape: shape ??
+          const RoundedRectangleBorder(
+            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+          ),
       showDragHandle: showDragHandle,
       constraints: effectiveConstraints,
       backgroundColor: backgroundColor,
-      builder: builder,
+      builder: (ctx) => RepaintBoundary(child: builder(ctx)),
     );
   }
   return showModalBottomSheet<T>(
     context: context,
     isScrollControlled: isScrollControlled,
+    enableDrag: true,
+    sheetAnimationStyle: sheetAnim,
     backgroundColor: Colors.transparent,
     elevation: 0,
     constraints: effectiveConstraints,
     builder: (ctx) => Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
-      child: lg.GlassContainer(
-        shape: const lg.LiquidRoundedSuperellipse(borderRadius: 28),
-        quality: lg.GlassQuality.standard,
-        padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
-        child: SafeArea(
-          top: false,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (showDragHandle == true)
-                Padding(
-                  padding: const EdgeInsets.only(top: 6, bottom: 4),
-                  child: Container(
-                    width: 36,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: Theme.of(ctx)
-                          .colorScheme
-                          .onSurfaceVariant
-                          .withValues(alpha: 0.4),
-                      borderRadius: BorderRadius.circular(2),
+      child: RepaintBoundary(
+        child: lg.GlassContainer(
+          shape: const lg.LiquidRoundedSuperellipse(borderRadius: 28),
+          quality: lg.GlassQuality.minimal,
+          padding: const EdgeInsets.fromLTRB(8, 6, 8, 0),
+          child: SafeArea(
+            top: false,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (showDragHandle == true)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6, bottom: 6),
+                    child: SizedBox(
+                      width: 64,
+                      height: 16,
+                      child: Center(
+                        child: Container(
+                          width: 36,
+                          height: 4,
+                          decoration: BoxDecoration(
+                            color: Theme.of(ctx)
+                                .colorScheme
+                                .onSurfaceVariant
+                                .withValues(alpha: 0.42),
+                            borderRadius: BorderRadius.circular(2),
+                          ),
+                        ),
+                      ),
                     ),
                   ),
-                ),
-              Flexible(child: builder(ctx)),
-            ],
+                Flexible(child: builder(ctx)),
+              ],
+            ),
           ),
         ),
       ),
@@ -2298,6 +2322,7 @@ class AppGlassMenuButton extends StatelessWidget {
     }
     return lg.GlassMenu(
       menuSemanticLabel: tooltip,
+      quality: lg.GlassQuality.minimal,
       triggerBuilder: (ctx, toggle) => AppGlassIconButton(
         icon: Icon(icon, size: iconSize),
         tooltip: tooltip,
