@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import 'package:html/dom.dart' as dom;
 import 'package:html/parser.dart' as html_parser;
 import '../constants.dart';
 
@@ -138,6 +139,7 @@ class WikidotClient {
   DateTime? _lastProbeAt;
   Timer? _probeTimer;
   Future<WikidotSourceSnapshot>? _inflightProbe;
+  HomeAnnouncement? _cachedAnnouncement;
 
   late final ValueNotifier<WikidotSourceSnapshot> sourceNotifier =
       ValueNotifier<WikidotSourceSnapshot>(_buildSnapshot());
@@ -819,6 +821,182 @@ class WikidotClient {
   }
 
   void dispose() => _client.close();
+
+  // ═════════════════════════════════════════════════════════
+  //  首页站点公告（走同一套多源测速与故障切换体系）
+  // ═════════════════════════════════════════════════════════
+
+  /// 获取 SCP-CN 首页活动公告与横幅（排除顶部固定安全提示，截止到「想要发布新作品」）
+  Future<HomeAnnouncement?> fetchHomeAnnouncement({
+    bool forceRefresh = false,
+  }) async {
+    final cached = _cachedAnnouncement;
+    if (!forceRefresh &&
+        cached != null &&
+        DateTime.now().difference(cached.fetchedAt) <
+            const Duration(minutes: 15)) {
+      return cached;
+    }
+
+    final html = await fetchRawPage('/');
+    final doc = html_parser.parse(html);
+    final pageContent = doc.querySelector('#page-content');
+    if (pageContent == null) return null;
+
+    final paragraphs = <List<AnnouncementSpan>>[];
+    final banners = <AnnouncementBanner>[];
+
+    for (final child in pageContent.children) {
+      final text = child.text.replaceAll(RegExp(r'\s+'), ' ').trim();
+
+      // 到达「想要发布新作品？」折叠块或最近更新区后停止
+      if (child.querySelector('.collapsible-block') != null ||
+          text.contains('想要发布新作品') ||
+          text.contains('最近新增')) {
+        break;
+      }
+
+      // 跳过顶部的「高度机密」警告、空容器及固定的 HTTPS / 站内私信安全提示
+      if (text.contains('高度机密') ||
+          text.contains('严禁未经授权') ||
+          text.contains('Wikidot所有站点均已启用https链接') ||
+          text.contains('请不要点击任何来自你不认识的站内私信')) {
+        continue;
+      }
+
+      // 提取活动横幅图片（排除隐藏 0px 图标与头像）
+      for (final img in child.querySelectorAll('img')) {
+        final rawSrc = (img.attributes['src'] ?? '').trim();
+        if (rawSrc.isEmpty) continue;
+        final lowerSrc = rawSrc.toLowerCase();
+        if (lowerSrc.contains('avatar.php') ||
+            lowerSrc.contains('userkarma.php') ||
+            lowerSrc.contains('logo_250.png') ||
+            img.attributes['width'] == '0' ||
+            img.attributes['height'] == '0') {
+          continue;
+        }
+        final imageUrl = _normalizeExternalOrMirrorUrl(rawSrc);
+        String? bannerLink;
+        dom.Element? cur = img.parent;
+        while (cur != null && cur != child.parent) {
+          if (cur.localName == 'a') {
+            bannerLink = _normalizeAnnouncementLink(cur.attributes['href']);
+            break;
+          }
+          cur = cur.parent;
+        }
+        final alt = (img.attributes['alt'] ?? '').trim();
+        banners.add(AnnouncementBanner(
+          imageUrl: imageUrl,
+          link: bannerLink,
+          alt: alt,
+        ));
+      }
+
+      // 提取公告正文段落（保留内联链接与用户名）
+      final pNodes = child.querySelectorAll('p');
+      if (pNodes.isNotEmpty) {
+        for (final p in pNodes) {
+          final spans = _extractAnnouncementSpans(p);
+          if (spans.isNotEmpty) paragraphs.add(spans);
+        }
+      } else if (text.isNotEmpty) {
+        final spans = _extractAnnouncementSpans(child);
+        if (spans.isNotEmpty) paragraphs.add(spans);
+      }
+    }
+
+    final result = HomeAnnouncement(
+      paragraphs: paragraphs,
+      banners: banners,
+      sourceDomain: activeDomain,
+      fetchedAt: DateTime.now(),
+    );
+    if (!result.isEmpty) {
+      _cachedAnnouncement = result;
+    }
+    return result;
+  }
+
+  List<AnnouncementSpan> _extractAnnouncementSpans(dom.Element root) {
+    final spans = <AnnouncementSpan>[];
+
+    void walk(dom.Node node, {String? link, bool bold = false}) {
+      if (node is dom.Text) {
+        final cleaned = node.text.replaceAll(RegExp(r'\s+'), ' ');
+        if (cleaned.trim().isEmpty && spans.isEmpty) return;
+        if (cleaned.isNotEmpty) {
+          spans.add(AnnouncementSpan(text: cleaned, link: link, bold: bold));
+        }
+        return;
+      }
+      if (node is! dom.Element) return;
+      final tag = node.localName?.toLowerCase() ?? '';
+      if (tag == 'img' || tag == 'script' || tag == 'style') return;
+      if (tag == 'br') {
+        spans.add(const AnnouncementSpan(text: '\n'));
+        return;
+      }
+      // Wikidot printuser 包含头像链接 + 用户名链接，仅保留一次干净用户名
+      if (tag == 'span' && node.classes.contains('printuser')) {
+        final userName = node.text.replaceAll(RegExp(r'\s+'), ' ').trim();
+        if (userName.isNotEmpty) {
+          spans.add(AnnouncementSpan(text: userName, isUser: true));
+        }
+        return;
+      }
+      final nextBold = bold || tag == 'strong' || tag == 'b';
+      String? nextLink = link;
+      if (tag == 'a') {
+        nextLink = _normalizeAnnouncementLink(node.attributes['href']) ?? link;
+      }
+      for (final child in node.nodes) {
+        walk(child, link: nextLink, bold: nextBold);
+      }
+    }
+
+    for (final child in root.nodes) {
+      walk(child);
+    }
+
+    // 清理首尾空白
+    while (spans.isNotEmpty && spans.first.text.trim().isEmpty) {
+      spans.removeAt(0);
+    }
+    while (spans.isNotEmpty && spans.last.text.trim().isEmpty) {
+      spans.removeLast();
+    }
+    return spans;
+  }
+
+  String _normalizeExternalOrMirrorUrl(String raw) {
+    if (raw.startsWith('//')) return 'https:$raw';
+    if (raw.startsWith('http://')) return 'https://${raw.substring(7)}';
+    if (raw.startsWith('/')) return 'https://$activeDomain$raw';
+    return raw;
+  }
+
+  String? _normalizeAnnouncementLink(String? href) {
+    if (href == null) return null;
+    final trimmed = href.trim();
+    if (trimmed.isEmpty ||
+        trimmed.startsWith('javascript:') ||
+        trimmed.startsWith('#')) {
+      return null;
+    }
+    if (trimmed.startsWith('/')) return trimmed;
+    final uri = Uri.tryParse(trimmed);
+    if (uri == null) return null;
+    final host = uri.host.toLowerCase();
+    for (final ep in endpoints) {
+      if (host == ep.domain.toLowerCase()) {
+        final path = uri.path.isEmpty ? '/' : uri.path;
+        return path.startsWith('/') ? path : '/$path';
+      }
+    }
+    return trimmed;
+  }
 }
 
 class WikidotPageInfo {
@@ -831,4 +1009,52 @@ class WikidotPageInfo {
     required this.title,
     this.rating,
   });
+}
+
+/// 首页公告内联文本片段
+@immutable
+class AnnouncementSpan {
+  final String text;
+  final String? link;
+  final bool bold;
+  final bool isUser;
+
+  const AnnouncementSpan({
+    required this.text,
+    this.link,
+    this.bold = false,
+    this.isUser = false,
+  });
+}
+
+/// 首页公告横幅图片
+@immutable
+class AnnouncementBanner {
+  final String imageUrl;
+  final String? link;
+  final String alt;
+
+  const AnnouncementBanner({
+    required this.imageUrl,
+    this.link,
+    this.alt = '',
+  });
+}
+
+/// SCP-CN 首页站点公告数据
+@immutable
+class HomeAnnouncement {
+  final List<List<AnnouncementSpan>> paragraphs;
+  final List<AnnouncementBanner> banners;
+  final String sourceDomain;
+  final DateTime fetchedAt;
+
+  const HomeAnnouncement({
+    required this.paragraphs,
+    required this.banners,
+    required this.sourceDomain,
+    required this.fetchedAt,
+  });
+
+  bool get isEmpty => paragraphs.isEmpty && banners.isEmpty;
 }

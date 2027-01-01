@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../core/constants.dart';
 import '../../core/backend/backend_service.dart';
+import '../../core/services/wikidot_client.dart';
 import '../../core/models/feed_model.dart';
 import '../../core/theme/app_motion.dart';
 import '../../core/theme/app_theme.dart';
@@ -14,6 +15,7 @@ import '../story/story_settings_page.dart';
 import '../category/group_list_page.dart';
 import '../category/doc_list_page.dart';
 import '../category/international_page.dart';
+import 'widgets/announcement_card.dart';
 import 'widgets/feed_item.dart';
 
 /// 首页内容 — 基于 Apple HIG Layout 视觉层级、横屏/大屏双栏与 Sliver 懒加载
@@ -29,11 +31,49 @@ class _HomePageContentState extends State<HomePageContent> {
   List<FeedModel> _latestCreate = [];
   List<FeedModel> _latestTranslate = [];
   bool _loading = true;
+  HomeAnnouncement? _announcement;
+  bool _announcementLoading = true;
+  bool _announcementFailed = false;
 
   @override
   void initState() {
     super.initState();
     _loadFeedIndex();
+    _loadAnnouncement();
+  }
+
+  Future<void> _loadAnnouncement({bool forceRefresh = false}) async {
+    if (mounted) {
+      setState(() {
+        _announcementLoading = true;
+        _announcementFailed = false;
+      });
+    }
+    try {
+      final ann = await WikidotClient.instance
+          .fetchHomeAnnouncement(forceRefresh: forceRefresh);
+      if (mounted) {
+        setState(() {
+          _announcement = ann;
+          _announcementLoading = false;
+          _announcementFailed = ann == null || ann.isEmpty;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _announcementLoading = false;
+          _announcementFailed = true;
+        });
+      }
+    }
+  }
+
+  Future<void> _refreshAll() async {
+    await Future.wait([
+      _loadFeedIndex(forceRefresh: true),
+      _loadAnnouncement(forceRefresh: true),
+    ]);
   }
 
   Future<void> _loadFeedIndex({bool forceRefresh = false}) async {
@@ -71,7 +111,7 @@ class _HomePageContentState extends State<HomePageContent> {
 
     return RefreshIndicator(
       edgeOffset: topPad,
-      onRefresh: () => _loadFeedIndex(forceRefresh: true),
+      onRefresh: _refreshAll,
       child: Center(
         child: ConstrainedBox(
           constraints: BoxConstraints(maxWidth: maxW),
@@ -132,6 +172,31 @@ class _HomePageContentState extends State<HomePageContent> {
                             MaterialPageRoute(builder: (_) => const TagCloudPage()),
                           ),
                         ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+
+              // ── 2.5. 站点公告（联网按最优数据源拉取官网活动公告与横幅）──
+              SliverPadding(
+                padding: EdgeInsets.fromLTRB(marginH, compactH ? 16 : 22, marginH, 0),
+                sliver: SliverToBoxAdapter(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      HigSectionHeader(
+                        title: '站点公告',
+                        actionLabel: _announcementLoading ? '刷新中' : '刷新',
+                        onAction: _announcementLoading
+                            ? null
+                            : () => _loadAnnouncement(forceRefresh: true),
+                      ),
+                      HomeAnnouncementCard(
+                        announcement: _announcement,
+                        loading: _announcementLoading,
+                        failed: _announcementFailed,
+                        onRetry: () => _loadAnnouncement(forceRefresh: true),
                       ),
                     ],
                   ),
