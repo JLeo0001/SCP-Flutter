@@ -8,18 +8,20 @@ import 'backup_page.dart';
 import 'favorite_list_page.dart';
 import 'download_page.dart';
 import '../later/later_page.dart';
+import '../../core/theme/app_motion.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/theme/hig_layout.dart';
+import '../../core/theme/liquid_glass.dart';
 import '../../core/services/preference_service.dart';
 import '../../core/services/database_helper.dart';
 import '../../core/utils/route_observer.dart';
 import '../../core/constants.dart';
 import '../ai/ai_settings_page.dart';
 import '../detail/detail_page.dart';
-import '../../core/theme/liquid_glass.dart';
 
-/// 用户页 — 对应 UserFragment.kt
+/// 用户页 — 采用 Apple HIG Inset Grouped 分组布局与全覆盖液态玻璃控件
 class UserPage extends StatefulWidget {
-  /// 主框架底部 tab 索引通知 — 用于切回本页时刷新统计数据
+  /// 主框架底部/侧边 tab 索引通知 — 用于切回本页时刷新统计数据
   final ValueNotifier<int>? tabIndex;
 
   const UserPage({super.key, this.tabIndex});
@@ -102,26 +104,33 @@ class _UserPageState extends State<UserPage>
     _loadStats();
   }
 
-  /// 底部 tab 切换时刷新（切回本页即更新，覆盖 IndexedStack 不重建子页的情况）
+  /// 仅在切回「我的」Tab（index == 2）时刷新，避免其他 Tab 切换触发多余 SQLite 查询
   void _onTabChanged() {
-    if (mounted) _loadStats();
+    if (mounted && widget.tabIndex?.value == 2) {
+      _loadStats();
+    }
   }
 
   void _loadAvatar() {
-    // 头像文件存在 app 私有目录
     getApplicationDocumentsDirectory().then((dir) {
       final file = File('${dir.path}/user_head.jpg');
-      if (file.existsSync()) {
+      if (file.existsSync() && mounted) {
         setState(() => _avatarFile = file);
       }
     });
   }
 
+  /// 并行读取统计与最近历史，降低数据库等待延迟
   Future<void> _loadStats() async {
     try {
-      final rc = await DatabaseHelper.getReadCount();
-      final lc = await DatabaseHelper.getRecordCount(SCPConstants.laterType);
-      final records = await DatabaseHelper.getRecords(SCPConstants.historyType);
+      final results = await Future.wait<dynamic>([
+        DatabaseHelper.getReadCount(),
+        DatabaseHelper.getRecordCount(SCPConstants.laterType),
+        DatabaseHelper.getRecords(SCPConstants.historyType),
+      ]);
+      final rc = results[0] as int;
+      final lc = results[1] as int;
+      final records = results[2] as List;
       if (mounted) {
         setState(() {
           _readCount = rc;
@@ -129,9 +138,9 @@ class _UserPageState extends State<UserPage>
           _recentHistory
             ..clear()
             ..addAll(records.take(3).map((r) => {
-                  'title': r.title,
-                  'link': r.link,
-                  'time': r.showTime,
+                  'title': r.title as String,
+                  'link': r.link as String,
+                  'time': r.showTime as String,
                 }));
         });
       }
@@ -154,8 +163,6 @@ class _UserPageState extends State<UserPage>
       level = 3;
     } else if (point < 4000) {
       level = 4;
-    } else if (point < 8000) {
-      level = 5;
     } else {
       level = 5;
     }
@@ -171,7 +178,12 @@ class _UserPageState extends State<UserPage>
   String _initUserId() {
     var id = PreferenceService.getUserId();
     if (id.isEmpty) {
-      id = DateTime.now().microsecondsSinceEpoch.remainder(600).abs().toString().padLeft(3, '0');
+      id = DateTime.now()
+          .microsecondsSinceEpoch
+          .remainder(600)
+          .abs()
+          .toString()
+          .padLeft(3, '0');
       PreferenceService.setUserId(id);
     }
     return id;
@@ -194,15 +206,17 @@ class _UserPageState extends State<UserPage>
         ),
         actions: [
           TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('取消')),
-          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('取消'),
+          ),
+          AppGlassFilledButton(
+            label: '确定',
+            height: 40,
             onPressed: () {
               PreferenceService.saveNickname(controller.text.trim());
               Navigator.pop(ctx);
               setState(() {});
             },
-            child: const Text('确定'),
           ),
         ],
       ),
@@ -215,11 +229,12 @@ class _UserPageState extends State<UserPage>
       context: context,
       builder: (ctx) => AppGlassAlertDialog(
         title: Text(
-            '欢迎来到SCP基金会，${PreferenceService.getNickname().isEmpty ? '调查员' : PreferenceService.getNickname()}'),
+          '欢迎来到SCP基金会，${PreferenceService.getNickname().isEmpty ? '调查员' : PreferenceService.getNickname()}',
+        ),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: _jobs.map((job) {
-            return RadioListTile<String>(
+            return AppGlassRadioTile<String>(
               title: Text(job),
               value: job,
               groupValue: current,
@@ -246,15 +261,15 @@ class _UserPageState extends State<UserPage>
       final dir = await getApplicationDocumentsDirectory();
       final dest = File('${dir.path}/user_head.jpg');
       await dest.writeAsBytes(await xFile.readAsBytes());
-      setState(() => _avatarFile = dest);
+      if (mounted) setState(() => _avatarFile = dest);
     }
   }
 
   /// 外观模式：跟随系统 / 日间 / 夜间（与主题样式分开）
   void _showAppearanceDialog() {
     final current = AppTheme.currentTheme;
-    final options = ['跟随系统', '日间模式', '夜间模式'];
-    final icons = [Icons.brightness_auto, Icons.light_mode, Icons.dark_mode];
+    const options = ['跟随系统', '日间模式', '夜间模式'];
+    const icons = [Icons.brightness_auto, Icons.light_mode, Icons.dark_mode];
 
     showDialog(
       context: context,
@@ -262,22 +277,19 @@ class _UserPageState extends State<UserPage>
         title: const Text('外观模式'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
-          children: List.generate(2, (i) {
-            return RadioListTile<int>(
-              title: Row(children: [
-                Icon(icons[i], size: 20),
-                const SizedBox(width: 12),
-                Text(options[i]),
-              ]),
+          children: List.generate(options.length, (i) {
+            return AppGlassRadioTile<int>(
+              leading: Icon(icons[i], size: 20),
+              title: Text(options[i]),
               value: i,
               groupValue: current,
               onChanged: (v) {
                 AppTheme.setTheme(v!);
                 Navigator.pop(ctx);
                 ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('外观模式已切换'),
-                    duration: Duration(milliseconds: 800),
+                  SnackBar(
+                    content: Text('已切换为${options[v]}'),
+                    duration: const Duration(milliseconds: 900),
                   ),
                 );
               },
@@ -291,8 +303,8 @@ class _UserPageState extends State<UserPage>
   /// 主题样式：默认主题 / 液态玻璃（与明暗无关）
   void _showThemeStyleDialog() {
     final current = AppTheme.currentStyle;
-    final options = ['默认主题', '液态玻璃'];
-    final icons = [Icons.palette_outlined, Icons.lens_blur];
+    const options = ['默认主题', '液态玻璃'];
+    const icons = [Icons.palette_outlined, Icons.lens_blur];
 
     showDialog(
       context: context,
@@ -300,22 +312,19 @@ class _UserPageState extends State<UserPage>
         title: const Text('主题样式'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
-          children: List.generate(2, (i) {
-            return RadioListTile<int>(
-              title: Row(children: [
-                Icon(icons[i], size: 20),
-                const SizedBox(width: 12),
-                Text(options[i]),
-              ]),
+          children: List.generate(options.length, (i) {
+            return AppGlassRadioTile<int>(
+              leading: Icon(icons[i], size: 20),
+              title: Text(options[i]),
               value: i,
               groupValue: current,
               onChanged: (v) {
                 AppTheme.setThemeStyle(v!);
                 Navigator.pop(ctx);
                 ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('主题样式已切换'),
-                    duration: Duration(milliseconds: 800),
+                  SnackBar(
+                    content: Text('已切换为${options[v]}'),
+                    duration: const Duration(milliseconds: 900),
                   ),
                 );
               },
@@ -333,78 +342,162 @@ class _UserPageState extends State<UserPage>
     final nickname = PreferenceService.getNickname();
     final job = PreferenceService.getJob();
     final hasName = nickname.isNotEmpty;
+    final marginH = context.higHorizontalMargin;
 
     return Scaffold(
       appBar: AppGlassAppBar(title: const Text('我的')),
-      body: ListView(
-        children: [
-          // 用户信息卡片
-          _buildUserCard(cs, nickname, job, hasName),
-          const Divider(),
-          // 最近阅读
-          if (_recentHistory.isNotEmpty) ...[
-            _buildRecentHistory(cs),
-            const Divider(),
-          ],
-          // 功能列表
-          _buildMenuItem(Icons.edit_note, '草稿箱', () {
-            Navigator.push(context,
-                MaterialPageRoute(builder: (_) => const DraftListPage()));
-          }),
-          _buildMenuItem(Icons.bookmarks, '自由收藏', () {
-            Navigator.push(context,
-                MaterialPageRoute(builder: (_) => const FavoriteListPage()));
-          }),
-          _buildMenuItem(Icons.backup, '备份与恢复', () {
-            Navigator.push(context,
-                MaterialPageRoute(builder: (_) => const BackupPage()));
-          }),
-          _buildMenuItem(Icons.download, '文档缓存/本地数据', () {
-            Navigator.push(context,
-                MaterialPageRoute(builder: (_) => const DownloadPage()));
-          }),
-          const Divider(),
-          _buildMenuItem(
-            Icons.auto_awesome,
-            'AI 设置',
-            () {
-              Navigator.push(context,
-                  MaterialPageRoute(builder: (_) => const AiSettingsPage()));
-            },
-            trailing: const Icon(Icons.chevron_right),
-          ),
-          _buildMenuItem(
-            _themeIcon(),
-            '外观模式 · ${AppTheme.appearanceLabel}',
-            _showAppearanceDialog,
-            trailing: const Icon(Icons.chevron_right),
-          ),
-          _buildMenuItem(
-            AppTheme.isLiquidGlass ? Icons.lens_blur : Icons.palette_outlined,
-            '主题样式 · ${AppTheme.styleLabel}',
-            _showThemeStyleDialog,
-            trailing: const Icon(Icons.chevron_right),
-          ),
-          _buildMenuItem(Icons.info_outline, '关于', () {
-            Navigator.push(context,
-                MaterialPageRoute(builder: (_) => const AboutPage()));
-          }),
-          const SizedBox(height: 32),
-          Center(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Text(
-                '控制 · 收容 · 保护',
-                style: TextStyle(
-                  fontSize: 16,
-                  color: theme.disabledColor,
-                  letterSpacing: 4,
+      body: SingleChildScrollView(
+        physics: const BouncingScrollPhysics(),
+        padding: EdgeInsets.fromLTRB(marginH, 16, marginH, 36),
+        child: HigContentContainer(
+          padding: EdgeInsets.zero,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // ── 1. 调查员档案卡片 ──
+              AppStaggeredEntrance(
+                index: 0,
+                child: _buildUserCard(cs, nickname, job, hasName),
+              ),
+
+              // ── 2. 最近阅读（渐进披露分组）──
+              if (_recentHistory.isNotEmpty) ...[
+                const SizedBox(height: 22),
+                HigSectionHeader(
+                  title: '最近阅读',
+                  actionLabel: '更多',
+                  onAction: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                        builder: (_) => const LaterPage(initialTab: 1)),
+                  ),
+                ),
+                AppStaggeredEntrance(
+                  index: 1,
+                  child: HigGroupedSection(
+                    dividerIndent: 16,
+                    children: _recentHistory
+                        .map((item) => AppGlassListTile(
+                              title: Text(
+                                item['title'] ?? '',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: HIG.subhead),
+                              ),
+                              trailing: Text(
+                                item['time'] ?? '',
+                                style: TextStyle(
+                                  fontSize: HIG.caption1,
+                                  color: cs.onSurfaceVariant,
+                                ),
+                              ),
+                              onTap: () => Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => DetailPage(
+                                    link: item['link'] ?? '',
+                                    title: item['title'] ?? '',
+                                  ),
+                                ),
+                              ),
+                            ))
+                        .toList(),
+                  ),
+                ),
+              ],
+
+              // ── 3. 内容与数据管理（Inset Grouped）──
+              const SizedBox(height: 22),
+              const HigSectionHeader(title: '内容与数据'),
+              AppStaggeredEntrance(
+                index: 2,
+                child: HigGroupedSection(
+                  children: [
+                    _buildMenuItem(Icons.edit_note, '草稿箱', () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (_) => const DraftListPage()),
+                      );
+                    }),
+                    _buildMenuItem(Icons.bookmarks_outlined, '自由收藏', () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                            builder: (_) => const FavoriteListPage()),
+                      );
+                    }),
+                    _buildMenuItem(Icons.backup_outlined, '备份与恢复', () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (_) => const BackupPage()),
+                      );
+                    }),
+                    _buildMenuItem(Icons.download_outlined, '文档缓存 / 本地数据', () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (_) => const DownloadPage()),
+                      );
+                    }),
+                  ],
                 ),
               ),
-            ),
+
+              // ── 4. 个性化与智能助手（Inset Grouped）──
+              const SizedBox(height: 22),
+              const HigSectionHeader(title: '外观与助手'),
+              AppStaggeredEntrance(
+                index: 3,
+                child: HigGroupedSection(
+                  children: [
+                    _buildMenuItem(
+                      Icons.auto_awesome,
+                      'AI 设置',
+                      () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                              builder: (_) => const AiSettingsPage()),
+                        );
+                      },
+                    ),
+                    _buildMenuItem(
+                      _themeIcon(),
+                      '外观模式',
+                      _showAppearanceDialog,
+                      trailingValue: AppTheme.appearanceLabel,
+                    ),
+                    _buildMenuItem(
+                      AppTheme.isLiquidGlass
+                          ? Icons.lens_blur
+                          : Icons.palette_outlined,
+                      '主题样式',
+                      _showThemeStyleDialog,
+                      trailingValue: AppTheme.styleLabel,
+                    ),
+                    _buildMenuItem(Icons.info_outline, '关于', () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (_) => const AboutPage()),
+                      );
+                    }),
+                  ],
+                ),
+              ),
+
+              const SizedBox(height: 28),
+              Center(
+                child: Text(
+                  '控制 · 收容 · 保护',
+                  style: TextStyle(
+                    fontSize: HIG.footnote,
+                    color: theme.disabledColor,
+                    letterSpacing: 4,
+                  ),
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: 32),
-        ],
+        ),
       ),
     );
   }
@@ -412,23 +505,25 @@ class _UserPageState extends State<UserPage>
   Widget _buildUserCard(
       ColorScheme cs, String nickname, String job, bool hasName) {
     return GlassCard(
-      margin: const EdgeInsets.all(16),
+      margin: EdgeInsets.zero,
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
           children: [
-            // 头像 + 代号
             Row(
               children: [
-                GestureDetector(
+                AppPressable(
+                  enableHaptics: true,
+                  pressedScale: 0.94,
                   onTap: _pickAvatar,
                   child: CircleAvatar(
-                    radius: 36,
+                    radius: 34,
                     backgroundColor: cs.primaryContainer,
                     backgroundImage:
                         _avatarFile != null ? FileImage(_avatarFile!) : null,
                     child: _avatarFile == null
-                        ? Icon(Icons.person, size: 36, color: cs.onPrimaryContainer)
+                        ? Icon(Icons.person,
+                            size: 34, color: cs.onPrimaryContainer)
                         : null,
                   ),
                 ),
@@ -442,17 +537,18 @@ class _UserPageState extends State<UserPage>
                         child: Text(
                           hasName ? '代号：$nickname' : '代号：点击设置',
                           style: const TextStyle(
-                              fontSize: 18, fontWeight: FontWeight.bold),
+                            fontSize: HIG.title3,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                       ),
                       const SizedBox(height: 4),
                       GestureDetector(
                         onTap: _showJobDialog,
                         child: Text(
-                          '编号：$_userId\n'
-                          '职务：${hasName ? _getRank(PreferenceService.getPoint()) : '点击设置'}',
+                          '编号：$_userId · 职务：${hasName ? _getRank(PreferenceService.getPoint()) : '点击设置'}',
                           style: TextStyle(
-                            fontSize: 13,
+                            fontSize: HIG.footnote,
                             color: cs.onSurfaceVariant,
                             height: 1.4,
                           ),
@@ -461,16 +557,14 @@ class _UserPageState extends State<UserPage>
                     ],
                   ),
                 ),
-
               ],
             ),
             const SizedBox(height: 16),
-            // 数据统计
             Row(
               children: [
-                _statChip(cs, Icons.menu_book, '已研究项目', _readCount, 2),
+                _statChip(cs, Icons.menu_book_outlined, '已研究', _readCount, 2),
                 const SizedBox(width: 12),
-                _statChip(cs, Icons.bookmark, '已跟踪项目', _laterCount, 0),
+                _statChip(cs, Icons.bookmark_border, '已跟踪', _laterCount, 0),
               ],
             ),
           ],
@@ -479,26 +573,45 @@ class _UserPageState extends State<UserPage>
     );
   }
 
-  /// 统计卡片 — 点击跳转到对应的列表页（2=已读, 0=待读）
+  /// 统计胶囊 — 点击跳转至对应列表页（2=已读, 0=待读），带弹性按压反馈
   Widget _statChip(
       ColorScheme cs, IconData icon, String label, int count, int initialTab) {
+    final glass = context.liquidGlass.enabled;
     return Expanded(
-      child: GestureDetector(
-        onTap: () => Navigator.push(context,
-            MaterialPageRoute(builder: (_) => LaterPage(initialTab: initialTab))),
+      child: AppPressable(
+        enableHaptics: true,
+        pressedScale: 0.96,
+        onTap: () => Navigator.push(
+          context,
+          MaterialPageRoute(
+              builder: (_) => LaterPage(initialTab: initialTab)),
+        ),
         child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 10),
+          constraints: const BoxConstraints(minHeight: HIG.minRowHeight),
+          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
           decoration: BoxDecoration(
-            color: cs.surfaceContainerHighest.withValues(alpha: 0.3),
-            borderRadius: BorderRadius.circular(12),
+            color: glass
+                ? context.liquidGlass.tokens.well
+                : cs.surfaceContainerHighest.withValues(alpha: 0.45),
+            borderRadius: BorderRadius.circular(HIG.cardRadius),
           ),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(icon, size: 16, color: cs.primary),
+              Icon(icon, size: 17, color: cs.primary),
               const SizedBox(width: 6),
-              Text('$label：$count',
-                  style: TextStyle(fontSize: 13, color: cs.onSurface)),
+              Flexible(
+                child: Text(
+                  '$label：$count',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: HIG.footnote,
+                    fontWeight: FontWeight.w500,
+                    color: cs.onSurface,
+                  ),
+                ),
+              ),
             ],
           ),
         ),
@@ -506,61 +619,47 @@ class _UserPageState extends State<UserPage>
     );
   }
 
-  Widget _buildRecentHistory(ColorScheme cs) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text('最近阅读',
-                  style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                      color: cs.onSurface)),
-              TextButton(
-                onPressed: () => Navigator.push(context,
-                    MaterialPageRoute(builder: (_) => const LaterPage(initialTab: 1))),
-                child: const Text('更多 ›', style: TextStyle(fontSize: 13)),
-              ),
-            ],
-          ),
-        ),
-        ..._recentHistory.map((item) => AppGlassListTile(
-              dense: true,
-              title: Text(item['title'] ?? '',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 14)),
-              trailing: Text(item['time'] ?? '',
-                  style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
-              onTap: () => Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                      builder: (_) => DetailPage(
-                          link: item['link'] ?? '',
-                          title: item['title'] ?? ''))),
-            )),
-      ],
-    );
-  }
-
   IconData _themeIcon() {
     switch (AppTheme.currentTheme) {
-      case ThemeModeOption.light: return Icons.light_mode;
-      case ThemeModeOption.dark:  return Icons.dark_mode;
-      default:                    return Icons.brightness_auto;
+      case ThemeModeOption.light:
+        return Icons.light_mode;
+      case ThemeModeOption.dark:
+        return Icons.dark_mode;
+      default:
+        return Icons.brightness_auto;
     }
   }
 
-  Widget _buildMenuItem(IconData icon, String title, VoidCallback onTap,
-      {Widget? trailing}) {
+  Widget _buildMenuItem(
+    IconData icon,
+    String title,
+    VoidCallback onTap, {
+    String? trailingValue,
+  }) {
+    final cs = Theme.of(context).colorScheme;
     return AppGlassListTile(
-      leading: Icon(icon),
+      leading: Icon(icon, size: 22),
       title: Text(title),
-      trailing: trailing ?? const Icon(Icons.chevron_right),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (trailingValue != null) ...[
+            Text(
+              trailingValue,
+              style: TextStyle(
+                fontSize: HIG.subhead,
+                color: cs.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(width: 4),
+          ],
+          Icon(
+            Icons.chevron_right,
+            size: 18,
+            color: cs.onSurfaceVariant.withValues(alpha: 0.6),
+          ),
+        ],
+      ),
       onTap: onTap,
     );
   }

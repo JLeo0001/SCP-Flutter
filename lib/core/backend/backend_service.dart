@@ -22,6 +22,13 @@ class BackendService {
   DateTime? _lastSync;
   bool _offlineLoaded = false;
 
+  // 首页 Feed 内存缓存（5 分钟 TTL，下拉刷新时强制更新）
+  static const Duration _feedCacheTtl = Duration(minutes: 5);
+  List<PageRef>? _latestScpCache;
+  DateTime? _latestScpAt;
+  List<PageRef>? _latestTransCache;
+  DateTime? _latestTransAt;
+
   BackendService._();
 
   /// 初始化：加载离线库 + 后台同步
@@ -64,11 +71,7 @@ class BackendService {
     _isSyncing = true;
     try {
       final pages = await _scraper.fetchRecentChanges(limit: 100);
-      int added = 0;
-      for (final p in pages) {
-        final success = await _upsertScpEntry(p);
-        if (success) added++;
-      }
+      final added = await _upsertBatch(pages);
       _syncedCount += added;
       _lastSync = DateTime.now();
       return added;
@@ -84,29 +87,14 @@ class BackendService {
     if (_isSyncing) return 0;
     _isSyncing = true;
     try {
-      // 1. 从系列页爬取完整列表
+      // 1. 从系列页爬取完整列表并批量写入
       final catalog = await _scraper.fetchSeriesCatalog();
-      int added = 0;
-      for (final page in catalog) {
-        int type = 1; // SAVE_SERIES
-        if (page.link.startsWith('scp-cn-')) type = 2;
-        else if (page.link.contains('-j')) type = 3;
-        else if (page.link.startsWith('tale:')) type = 7;
-        else if (page.link.startsWith('wanderers:')) type = 10;
-        else if (page.link.startsWith('goi:')) type = 17;
-
-        final success = await _upsertScpEntry(
-          page, scpType: type,
-        );
-        if (success) added++;
-      }
+      int added = await _upsertBatch(catalog);
 
       // 2. 再从最近更新补一些
       try {
         final recent = await _scraper.fetchRecentChanges(limit: 100);
-        for (final p in recent) {
-          await _upsertScpEntry(p);
-        }
+        added += await _upsertBatch(recent);
       } catch (_) {}
 
       _syncedCount += added;
@@ -119,26 +107,32 @@ class BackendService {
     }
   }
 
-  /// 更新或插入一条目录条目
-  Future<bool> _upsertScpEntry(PageRef page, {int? scpType}) async {
-    try {
+  /// 批量预处理并写入目录条目（单事务批处理）
+  Future<int> _upsertBatch(List<PageRef> pages) async {
+    final batch = <Map<String, dynamic>>[];
+    for (final page in pages) {
       final link = page.link.startsWith('/') ? page.link.substring(1) : page.link;
-      if (link.isEmpty || link.startsWith('fragment:') || link.startsWith('_') || link.startsWith('forum/')) return false;
-
-      if (scpType == null) {
-        if (link.startsWith('scp-cn-')) scpType = 2;
-        else if (link.contains('-j')) scpType = 3;
-        else if (link.startsWith('tale:')) scpType = 7;
-        else if (link.startsWith('wanderers:')) scpType = 10;
-        else if (link.startsWith('goi:')) scpType = 17;
-        else scpType = 1;
+      if (link.isEmpty ||
+          link.startsWith('fragment:') ||
+          link.startsWith('_') ||
+          link.startsWith('forum/')) {
+        continue;
       }
-
-      await DatabaseHelper.upsertCatalogEntry(link, page.title, scpType: scpType);
-      return true;
-    } catch (_) {
-      return false;
+      int scpType = 1;
+      if (link.startsWith('scp-cn-')) {
+        scpType = 2;
+      } else if (link.contains('-j')) {
+        scpType = 3;
+      } else if (link.startsWith('tale:')) {
+        scpType = 7;
+      } else if (link.startsWith('wanderers:')) {
+        scpType = 10;
+      } else if (link.startsWith('goi:')) {
+        scpType = 17;
+      }
+      batch.add({'fullname': link, 'title': page.title, 'scpType': scpType});
     }
+    return DatabaseHelper.upsertCatalogEntries(batch);
   }
 
   // ═══════════════════════════════════════════
@@ -152,14 +146,14 @@ class BackendService {
     // ═══ 第1层: 离线库（仅开关ON时优先使用）═══
     if (preferOffline && isOfflineAvailable) {
       try {
-        final html = await OfflineContentDb.getPageHtml(name);
+        final data = await OfflineContentDb.getPageWithInfo(name);
+        final html = data?['html'] as String?;
         if (html != null && html.isNotEmpty) {
-          final info = await OfflineContentDb.getPageInfo(name);
           return PageData(
             link: name,
-            title: info?['title'] as String? ?? '',
+            title: data?['title'] as String? ?? '',
             content: html,
-            tags: (info?['tags'] as String? ?? '').split(',')
+            tags: (data?['tags'] as String? ?? '').split(',')
                 .where((t) => t.isNotEmpty).toList(),
             html: html,
           );
@@ -191,14 +185,14 @@ class BackendService {
       // 无论开关 ON/OFF，断网时离线库都是最后可用的数据源
       if (isOfflineAvailable) {
         try {
-          final html = await OfflineContentDb.getPageHtml(name);
+          final data = await OfflineContentDb.getPageWithInfo(name);
+          final html = data?['html'] as String?;
           if (html != null && html.isNotEmpty) {
-            final info = await OfflineContentDb.getPageInfo(name);
             return PageData(
               link: name,
-              title: info?['title'] as String? ?? '',
+              title: data?['title'] as String? ?? '',
               content: html,
-              tags: (info?['tags'] as String? ?? '').split(',')
+              tags: (data?['tags'] as String? ?? '').split(',')
                   .where((t) => t.isNotEmpty).toList(),
               html: html,
             );
@@ -226,12 +220,38 @@ class BackendService {
     return _scraper.fetchTopRated(category: category, limit: limit);
   }
 
-  Future<List<PageRef>> getLatestScp({int limit = 20}) async {
-    return _scraper.fetchLatestOriginal(limit: limit);
+  Future<List<PageRef>> getLatestScp({int limit = 20, bool forceRefresh = false}) async {
+    final now = DateTime.now();
+    if (!forceRefresh &&
+        _latestScpCache != null &&
+        _latestScpAt != null &&
+        now.difference(_latestScpAt!) < _feedCacheTtl &&
+        _latestScpCache!.length >= limit) {
+      return _latestScpCache!.take(limit).toList();
+    }
+    final res = await _scraper.fetchLatestOriginal(limit: limit);
+    if (res.isNotEmpty) {
+      _latestScpCache = res;
+      _latestScpAt = now;
+    }
+    return res;
   }
 
-  Future<List<PageRef>> getLatestTranslated({int limit = 20}) async {
-    return _scraper.fetchLatestTranslated(limit: limit);
+  Future<List<PageRef>> getLatestTranslated({int limit = 20, bool forceRefresh = false}) async {
+    final now = DateTime.now();
+    if (!forceRefresh &&
+        _latestTransCache != null &&
+        _latestTransAt != null &&
+        now.difference(_latestTransAt!) < _feedCacheTtl &&
+        _latestTransCache!.length >= limit) {
+      return _latestTransCache!.take(limit).toList();
+    }
+    final res = await _scraper.fetchLatestTranslated(limit: limit);
+    if (res.isNotEmpty) {
+      _latestTransCache = res;
+      _latestTransAt = now;
+    }
+    return res;
   }
 
   Future<List<PageRef>> getByCategory(String prefix, {int limit = 20}) async {

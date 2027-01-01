@@ -110,7 +110,7 @@ class _DownloadPageState extends State<DownloadPage> {
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('开始下载')),
+          AppGlassFilledButton(label: '开始下载', height: 40, onPressed: () => Navigator.pop(ctx, true)),
         ],
       ),
     );
@@ -129,7 +129,7 @@ class _DownloadPageState extends State<DownloadPage> {
         content: const Text('直连较慢时可尝试代理加速'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('直连')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('使用代理')),
+          AppGlassFilledButton(label: '使用代理', height: 40, onPressed: () => Navigator.pop(ctx, true)),
         ],
       ),
     );
@@ -358,12 +358,12 @@ class _DownloadPageState extends State<DownloadPage> {
                     style: TextStyle(fontSize: 11, color: Colors.grey.shade400, height: 1.4))),
               ],
               const SizedBox(height: 12),
-              FilledButton.icon(
+              AppGlassFilledButton(
                 onPressed: _syncing ? null : _syncCatalog,
-                icon: _syncing
+                iconWidget: _syncing
                     ? const SizedBox(width: 18, height: 18, child: AppGlassCircularProgressIndicator(strokeWidth: 2))
-                    : const Icon(Icons.sync),
-                label: Text(_syncing ? '同步中...' : '手动更新目录'),
+                    : const Icon(Icons.sync, size: 18),
+                label: _syncing ? '同步中...' : '手动更新目录',
               ),
               if (_syncResult.isNotEmpty) ...[
                 const SizedBox(height: 8),

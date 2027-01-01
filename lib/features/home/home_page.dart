@@ -1,13 +1,14 @@
 import 'package:flutter/material.dart';
-import '../../core/theme/app_theme.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart' as lg;
+import '../../core/theme/app_motion.dart';
+import '../../core/theme/app_theme.dart';
+import '../../core/theme/liquid_glass.dart';
 import 'home_page_content.dart';
 import '../search/search_page.dart';
 import '../direct/direct_page.dart';
 import '../random/random_page.dart';
-import '../../core/theme/liquid_glass.dart';
 
-/// 首页 — 搜索框占顶栏
+/// 首页 — 搜索框占顶栏，遵循 Apple HIG 44pt 触控高度与控件分层规范
 class HomePage extends StatelessWidget {
   const HomePage({super.key});
 
@@ -16,12 +17,13 @@ class HomePage extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     return Scaffold(
       appBar: AppGlassAppBar(
-        title: GestureDetector(
+        title: AppPressable(
+          pressedScale: 0.98,
           onTap: () => Navigator.push(
             context,
             MaterialPageRoute(builder: (_) => const SearchPage()),
           ),
-          child: _searchField(cs),
+          child: _searchField(context, cs),
         ),
         actions: [
           AppGlassIconButton(
@@ -46,35 +48,40 @@ class HomePage extends StatelessWidget {
     );
   }
 
-  /// 搜索框：液态玻璃主题下使用玻璃容器，其余主题保持原样。
-  Widget _searchField(ColorScheme cs) {
+  /// 搜索框：最小高度 40-44pt 保证易触达，液态玻璃模式下使用玻璃容器。
+  Widget _searchField(BuildContext context, ColorScheme cs) {
+    final glass = context.liquidGlass.enabled;
     final content = Row(
       children: [
-        Icon(Icons.search, size: 18, color: cs.onSurface.withValues(alpha: 0.5)),
+        Icon(Icons.search, size: 18, color: cs.onSurface.withValues(alpha: 0.55)),
         const SizedBox(width: 8),
-        Text(
-          '搜索SCP文章…',
-          style: TextStyle(
-            fontSize: 15,
-            color: cs.onSurface.withValues(alpha: 0.4),
+        Expanded(
+          child: Text(
+            '搜索SCP文章…',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: HIG.subhead,
+              color: cs.onSurface.withValues(alpha: 0.45),
+            ),
           ),
         ),
       ],
     );
-    if (!AppTheme.isLiquidGlass) {
+    if (!glass) {
       return Container(
-        height: 38,
+        height: 40,
         decoration: BoxDecoration(
-          color: cs.surfaceContainerHighest.withValues(alpha: 0.6),
-          borderRadius: BorderRadius.circular(24),
+          color: cs.surfaceContainerHighest.withValues(alpha: 0.65),
+          borderRadius: BorderRadius.circular(20),
         ),
         padding: const EdgeInsets.symmetric(horizontal: 14),
         child: content,
       );
     }
     return lg.GlassContainer(
-      height: 38,
-      shape: const lg.LiquidRoundedSuperellipse(borderRadius: 24),
+      height: 40,
+      shape: const lg.LiquidRoundedSuperellipse(borderRadius: 20),
       quality: lg.GlassQuality.standard,
       padding: const EdgeInsets.symmetric(horizontal: 14),
       child: content,

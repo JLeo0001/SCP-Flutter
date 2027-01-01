@@ -152,9 +152,10 @@ class _DraftEditPageState extends State<DraftEditPage> {
             onPressed: () => Navigator.pop(ctx, 'cancel'),
             child: const Text('取消'),
           ),
-          FilledButton(
+          AppGlassFilledButton(
+            label: '保存并退出',
+            height: 40,
             onPressed: () => Navigator.pop(ctx, 'save'),
-            child: const Text('保存并退出'),
           ),
         ],
       ),
@@ -178,7 +179,7 @@ class _DraftEditPageState extends State<DraftEditPage> {
       onPopInvokedWithResult: (didPop, _) async {
         if (didPop) return;
         final canLeave = await _onWillPop();
-        if (canLeave && mounted) {
+        if (canLeave && context.mounted) {
           Navigator.of(context).pop();
         }
       },
@@ -191,21 +192,20 @@ class _DraftEditPageState extends State<DraftEditPage> {
               tooltip: '撤回 (${_undoStack.length - 1})',
               onPressed: _undoStack.length > 1 ? _undo : null,
             ),
-            FilledButton.tonalIcon(
-              onPressed: _dirty ? () => _saveDraft() : null,
-              style: FilledButton.styleFrom(
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                visualDensity: VisualDensity.compact,
+            Padding(
+              padding: const EdgeInsets.only(right: 6),
+              child: AppGlassTonalButton(
+                onPressed: _dirty ? () => _saveDraft() : null,
+                height: 36,
+                iconWidget: _saving
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: AppGlassCircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : Icon(_dirty ? Icons.save : Icons.check_circle, size: 18),
+                label: _dirty ? '保存' : '已保存',
               ),
-              icon: _saving
-                  ? const SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: AppGlassCircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : Icon(_dirty ? Icons.save : Icons.check_circle,
-                      size: 18),
-              label: Text(_dirty ? '保存' : '已保存'),
             ),
           ],
         ),

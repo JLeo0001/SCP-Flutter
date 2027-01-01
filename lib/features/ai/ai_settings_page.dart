@@ -235,9 +235,10 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
           TextButton(
               onPressed: () => Navigator.pop(ctx, false),
               child: const Text('取消')),
-          FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('删除')),
+          AppGlassFilledButton(
+              label: '删除',
+              height: 40,
+              onPressed: () => Navigator.pop(ctx, true)),
         ],
       ),
     );
@@ -434,9 +435,10 @@ class _ProviderEditPageState extends State<_ProviderEditPage> {
           TextButton(
               onPressed: () => Navigator.pop(ctx, false),
               child: const Text('取消')),
-          FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('删除')),
+          AppGlassFilledButton(
+              label: '删除',
+              height: 40,
+              onPressed: () => Navigator.pop(ctx, true)),
         ],
       ),
     );
@@ -606,17 +608,17 @@ class _ProviderEditPageState extends State<_ProviderEditPage> {
             onChanged: (v) => setState(() => _enabled = v),
           ),
           const SizedBox(height: 8),
-          OutlinedButton.icon(
+          AppGlassOutlinedButton(
             onPressed: _testing ? null : _test,
-            icon: _testing
+            iconWidget: _testing
                 ? const SizedBox(
                     width: 16,
                     height: 16,
                     child: AppGlassCircularProgressIndicator(strokeWidth: 2))
-                : const Icon(Icons.network_check),
-            label: Text(_testResult == null
+                : const Icon(Icons.network_check, size: 18),
+            label: _testResult == null
                 ? '测试连接'
-                : (_testResult!.isEmpty ? '重试' : '再测一次')),
+                : (_testResult!.isEmpty ? '重试' : '再测一次'),
           ),
           if (_testResult != null && _testResult!.isNotEmpty)
             Padding(

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
@@ -9,26 +10,37 @@ import 'app.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  // 预热液态玻璃着色器，避免首帧回退。
-  await LiquidGlassWidgets.initialize();
-  SystemChrome.setPreferredOrientations([
-    DeviceOrientation.portraitUp,
-    DeviceOrientation.portraitDown,
-  ]);
 
-  await PreferenceService.init();
+  // HIG 边缘延展：全屏内容可延伸至状态栏与手势条下方，由 SafeArea 保护交互区。
+  SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+  SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
+    statusBarColor: Colors.transparent,
+    systemNavigationBarColor: Colors.transparent,
+  ));
+
+  // 并行初始化着色器预热与偏好设置，缩短冷启动首帧等待时间。
+  await Future.wait<void>([
+    LiquidGlassWidgets.initialize(),
+    PreferenceService.init(),
+  ]);
   AppTheme.init();
 
-  // 预初始化数据库
-  try {
-    await DatabaseHelper.getCatalogDb();
-    await DatabaseHelper.getDataDb();
-  } catch (_) {}
+  // 数据库预热改为后台并行执行，不阻塞首帧渲染（所有查询均懒初始化且幂等）。
+  unawaited(
+    Future.wait<dynamic>([
+      DatabaseHelper.getCatalogDb(),
+      DatabaseHelper.getDataDb(),
+    ]).catchError((_) => <dynamic>[]),
+  );
 
   // 后台申请存储权限（静默，不阻塞）
-  if (!await hasStoragePermission()) {
-    requestStoragePermission();
-  }
+  unawaited(() async {
+    try {
+      if (!await hasStoragePermission()) {
+        await requestStoragePermission();
+      }
+    } catch (_) {}
+  }());
 
   runApp(LiquidGlassWidgets.wrap(
     theme: const GlassThemeData.ios27(),

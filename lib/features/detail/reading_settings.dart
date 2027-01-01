@@ -276,17 +276,21 @@ class _ReadingSettingsPanelState extends State<ReadingSettingsPanel> {
               onChangeEnd: (_) => _saveVisual(),
             ),
             const SizedBox(height: 6),
-            // 预设字号
-            Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: _presetSizes.map((s) {
-              final active = _textSize.toInt() == s;
-              return SizedBox(width: 52, height: 30, child: OutlinedButton(
-                onPressed: () => setState(() { _textSize = s.toDouble(); _saveVisual(); }),
-                style: OutlinedButton.styleFrom(
-                  padding: EdgeInsets.zero, backgroundColor: active ? cs.primaryContainer : null,
-                  side: BorderSide(color: active ? cs.primary : cs.outlineVariant),
-                ), child: Text('$s', style: TextStyle(fontSize: 12, fontWeight: active ? FontWeight.w600 : null)),
-              ));
-            }).toList()),
+            // 预设字号（全覆盖液态玻璃 ChoiceChip）
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              alignment: WrapAlignment.spaceEvenly,
+              children: _presetSizes.map((s) {
+                final active = _textSize.toInt() == s;
+                return AppGlassChoiceChip(
+                  label: Text('$s', style: TextStyle(fontSize: 12, fontWeight: active ? FontWeight.w600 : null)),
+                  selected: active,
+                  selectedColor: cs.primaryContainer,
+                  onSelected: (_) => setState(() { _textSize = s.toDouble(); _saveVisual(); }),
+                );
+              }).toList(),
+            ),
             const SizedBox(height: 10),
             // 字重
             _chipWrap([
@@ -483,16 +487,15 @@ class _ReadingSettingsPanelState extends State<ReadingSettingsPanel> {
     ]);
   }
 
-  /// 标签 + 分段按钮的统一行
+  /// 标签 + 分段按钮的统一行（玻璃模式自动走 GlassTabs，其余主题走 SegmentedButton）
   Widget _segmentedRow(String label, ColorScheme cs, List<ButtonSegment<int>> segments,
       int selected, ValueChanged<int> onTap) {
     return Row(children: [
       SizedBox(width: 64, child: Text(label, style: TextStyle(fontSize: 13, color: cs.onSurface))),
-      Expanded(child: SegmentedButton<int>(
+      Expanded(child: AppGlassSegmentedButton<int>(
         segments: segments,
-        selected: {selected},
-        onSelectionChanged: (v) => onTap(v.first),
-        showSelectedIcon: false,
+        selected: selected,
+        onSelected: onTap,
       )),
     ]);
   }

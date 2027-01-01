@@ -155,10 +155,9 @@ class _BackupPageState extends State<BackupPage> {
                     style: Theme.of(ctx).textTheme.bodySmall,
                   ),
                 ),
-                ...sel.keys.map((k) => CheckboxListTile(
+                ...sel.keys.map((k) => AppGlassCheckboxTile(
                       dense: true,
-                      value: sel[k],
-                      controlAffinity: ListTileControlAffinity.leading,
+                      value: sel[k] ?? false,
                       title: Text(label(k, _catName(k))),
                       onChanged: (v) => setSheet(() => sel[k] = v ?? false),
                     )),
@@ -249,10 +248,10 @@ class _BackupPageState extends State<BackupPage> {
             ),
           ),
           const SizedBox(height: 12),
-          FilledButton.icon(
+          AppGlassFilledButton(
             onPressed: _busy ? null : _export,
-            icon: const Icon(Icons.ios_share, size: 18),
-            label: const Text('导出备份到文件'),
+            icon: Icons.ios_share,
+            label: '导出备份到文件',
           ),
           const SizedBox(height: 24),
           Text('恢复',
@@ -270,10 +269,10 @@ class _BackupPageState extends State<BackupPage> {
             ),
           ),
           const SizedBox(height: 12),
-          OutlinedButton.icon(
+          AppGlassOutlinedButton(
             onPressed: _busy ? null : _restore,
-            icon: const Icon(Icons.restore, size: 18),
-            label: const Text('从备份文件恢复'),
+            icon: Icons.restore,
+            label: '从备份文件恢复',
           ),
           const SizedBox(height: 16),
         ],
@@ -283,7 +282,7 @@ class _BackupPageState extends State<BackupPage> {
 
   Widget _check(String title, bool value, ValueChanged<bool> onChanged,
       {String? sub}) {
-    return CheckboxListTile(
+    return AppGlassCheckboxTile(
       dense: true,
       value: value,
       onChanged: (v) => setState(() => onChanged(v ?? false)),

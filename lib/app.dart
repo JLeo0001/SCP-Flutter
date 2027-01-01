@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:dynamic_color/dynamic_color.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart' as lg;
+import 'core/theme/app_motion.dart';
 import 'core/theme/app_theme.dart';
+import 'core/theme/hig_layout.dart';
 import 'core/theme/liquid_glass.dart';
 import 'core/theme/shadcn_shell.dart';
 import 'core/backend/backend_service.dart';
@@ -10,7 +13,7 @@ import 'features/home/home_page.dart';
 import 'features/later/later_page.dart';
 import 'features/user/user_page.dart';
 
-/// 主应用 — 日夜切换带动画
+/// 主应用 — 支持平滑日夜/风格切换、HIG 尺寸类别自适应导航与统一流体动效
 class ScpApp extends StatefulWidget {
   const ScpApp({super.key});
 
@@ -20,9 +23,8 @@ class ScpApp extends StatefulWidget {
 
 class _ScpAppState extends State<ScpApp> with WidgetsBindingObserver {
   int _currentIndex = 0;
-  int _themeTick = 0; // 每次主题变化 +1，触发热区外重建
 
-  /// 底部 tab 索引通知 — 供各页面感知"回到本页"并刷新数据
+  /// 底部/侧边 tab 索引通知 — 供各页面感知「回到本页」并刷新数据
   final ValueNotifier<int> _tabIndex = ValueNotifier<int>(0);
 
   late final List<Widget> _pages = [
@@ -50,13 +52,20 @@ class _ScpAppState extends State<ScpApp> with WidgetsBindingObserver {
 
   @override
   void didChangePlatformBrightness() {
-    if (AppTheme.currentTheme == ThemeModeOption.system) {
-      setState(() => _themeTick++);
+    if (AppTheme.currentTheme == ThemeModeOption.system && mounted) {
+      setState(() {});
     }
   }
 
   void _onThemeChanged() {
-    if (mounted) setState(() => _themeTick++);
+    if (mounted) setState(() {});
+  }
+
+  void _handleTabChange(int i) {
+    if (i == _currentIndex) return;
+    HapticFeedback.selectionClick();
+    setState(() => _currentIndex = i);
+    _tabIndex.value = i;
   }
 
   @override
@@ -64,19 +73,21 @@ class _ScpAppState extends State<ScpApp> with WidgetsBindingObserver {
     return DynamicColorBuilder(
       builder: (lightDynamic, darkDynamic) {
         final light = lightDynamic ??
-            ColorScheme.fromSeed(seedColor: const Color(0xFFF0A1A8), brightness: Brightness.light);
+            ColorScheme.fromSeed(
+              seedColor: const Color(0xFFF0A1A8),
+              brightness: Brightness.light,
+            );
         final dark = darkDynamic ??
-            ColorScheme.fromSeed(seedColor: const Color(0xFFF0A1A8), brightness: Brightness.dark);
-        // 用 _themeTick 触发 DynamicColorBuilder 重建，但不销毁 MaterialApp
+            ColorScheme.fromSeed(
+              seedColor: const Color(0xFFF0A1A8),
+              brightness: Brightness.dark,
+            );
+        // 不使用变化 key 销毁 MaterialApp，保留导航栈与状态，同时激活平滑主题插值动画。
         return _ThemeApp(
-          key: ValueKey('t$_themeTick'),
           lightScheme: light,
           darkScheme: dark,
           currentIndex: _currentIndex,
-          onTabChange: (i) {
-            setState(() => _currentIndex = i);
-            _tabIndex.value = i;
-          },
+          onTabChange: _handleTabChange,
           pages: _pages,
         );
       },
@@ -84,7 +95,7 @@ class _ScpAppState extends State<ScpApp> with WidgetsBindingObserver {
   }
 }
 
-/// 分离出来的主题 App，key 变化时整体重建=动画
+/// 主题壳：响应外观模式与风格切换，并提供 HIG 自适应导航（紧凑底栏 / 宽屏侧栏）。
 class _ThemeApp extends StatelessWidget {
   final ColorScheme lightScheme;
   final ColorScheme darkScheme;
@@ -93,7 +104,6 @@ class _ThemeApp extends StatelessWidget {
   final List<Widget> pages;
 
   const _ThemeApp({
-    super.key,
     required this.lightScheme,
     required this.darkScheme,
     required this.currentIndex,
@@ -117,51 +127,25 @@ class _ThemeApp extends StatelessWidget {
         if (!AppTheme.isLiquidGlass) return content;
         return LiquidGlassBackdrop(child: content);
       },
-      themeAnimationDuration: const Duration(milliseconds: 500),
-      themeAnimationCurve: Curves.easeInOut,
-      home: glass ? _buildGlassHome(context) : _buildHome(),
-    );
-  }
-
-  /// 默认主题的首页壳。
-  Widget _buildHome() {
-    return Scaffold(
-      body: IndexedStack(index: currentIndex, children: pages),
-      bottomNavigationBar: BottomNavigationBar(
+      themeAnimationDuration: AppMotion.theme,
+      themeAnimationCurve: AppMotion.effectsCurve,
+      home: _AdaptiveHomeShell(
+        glass: glass,
         currentIndex: currentIndex,
-        onTap: onTabChange,
-        items: const [
-          BottomNavigationBarItem(icon: Icon(Icons.home_outlined), activeIcon: Icon(Icons.home), label: '首页'),
-          BottomNavigationBarItem(icon: Icon(Icons.bookmark_border), activeIcon: Icon(Icons.bookmark), label: '待读'),
-          BottomNavigationBarItem(icon: Icon(Icons.person_outline), activeIcon: Icon(Icons.person), label: '我的'),
-        ],
-      ),
-    );
-  }
-
-  /// 液态玻璃主题的首页壳：使用 liquid_glass_widgets 的 GlassScaffold + GlassTabBar。
-  Widget _buildGlassHome(BuildContext context) {
-    return lg.GlassScaffold(
-      backgroundColor: Colors.transparent,
-      extendBody: false,
-      body: IndexedStack(index: currentIndex, children: pages),
-      bottomBar: lg.GlassTabBar.bottom(
-        selectedIndex: currentIndex,
-        onTabSelected: onTabChange,
-        tabs: const [
-          lg.GlassTab(icon: Icon(Icons.home_outlined), activeIcon: Icon(Icons.home), label: '首页'),
-          lg.GlassTab(icon: Icon(Icons.bookmark_border), activeIcon: Icon(Icons.bookmark), label: '待读'),
-          lg.GlassTab(icon: Icon(Icons.person_outline), activeIcon: Icon(Icons.person), label: '我的'),
-        ],
+        onTabChange: onTabChange,
+        pages: pages,
       ),
     );
   }
 
   ThemeMode _resolveThemeMode() {
     switch (AppTheme.currentTheme) {
-      case ThemeModeOption.light: return ThemeMode.light;
-      case ThemeModeOption.dark: return ThemeMode.dark;
-      default: return ThemeMode.system;
+      case ThemeModeOption.light:
+        return ThemeMode.light;
+      case ThemeModeOption.dark:
+        return ThemeMode.dark;
+      default:
+        return ThemeMode.system;
     }
   }
 
@@ -191,6 +175,7 @@ class _ThemeApp extends StatelessWidget {
       labelMedium: baseText.labelMedium?.copyWith(fontSize: HIG.caption1),
       labelSmall: baseText.labelSmall?.copyWith(fontSize: HIG.caption2),
     ).apply(bodyColor: cs.onSurface, displayColor: cs.onSurface);
+
     return ThemeData(
       useMaterial3: true,
       colorScheme: cs,
@@ -198,16 +183,44 @@ class _ThemeApp extends StatelessWidget {
       pageTransitionsTheme: appPageTransitionsTheme,
       scaffoldBackgroundColor: groupedBg,
       appBarTheme: AppBarTheme(
-        centerTitle: true, elevation: 0,
+        centerTitle: true,
+        elevation: 0,
         // HIG: 控件与内容区分，导航栏融入分组背景，滚动时轻微提亮
         backgroundColor: groupedBg,
         foregroundColor: cs.onSurface,
         scrolledUnderElevation: 1,
+        surfaceTintColor: cs.surfaceTint,
         titleTextStyle: higText.headlineSmall,
       ),
+      navigationBarTheme: NavigationBarThemeData(
+        backgroundColor: groupedCard,
+        surfaceTintColor: Colors.transparent,
+        indicatorColor: cs.primaryContainer,
+        elevation: 0,
+        height: 64,
+        labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+      ),
+      navigationRailTheme: NavigationRailThemeData(
+        backgroundColor: groupedCard,
+        indicatorColor: cs.primaryContainer,
+        selectedIconTheme: IconThemeData(color: cs.primary),
+        unselectedIconTheme: IconThemeData(color: cs.onSurfaceVariant),
+        selectedLabelTextStyle: TextStyle(
+          fontSize: HIG.caption1,
+          fontWeight: FontWeight.w600,
+          color: cs.primary,
+        ),
+        unselectedLabelTextStyle: TextStyle(
+          fontSize: HIG.caption1,
+          color: cs.onSurfaceVariant,
+        ),
+      ),
       bottomNavigationBarTheme: BottomNavigationBarThemeData(
-        backgroundColor: groupedBg, selectedItemColor: cs.primary,
-        unselectedItemColor: cs.onSurfaceVariant, type: BottomNavigationBarType.fixed,
+        backgroundColor: groupedCard,
+        selectedItemColor: cs.primary,
+        unselectedItemColor: cs.onSurfaceVariant,
+        type: BottomNavigationBarType.fixed,
+        elevation: 0,
       ),
       cardTheme: CardThemeData(
         // HIG 分组列表：平面次级表面卡、连续圆角、无边框阴影
@@ -217,6 +230,7 @@ class _ThemeApp extends StatelessWidget {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(HIG.cardRadius)),
       ),
       listTileTheme: ListTileThemeData(
+        minTileHeight: HIG.minRowHeight,
         contentPadding: const EdgeInsets.symmetric(horizontal: HIG.marginH),
         iconColor: cs.onSurfaceVariant,
         titleTextStyle: TextStyle(fontSize: HIG.subhead, fontWeight: FontWeight.w400, color: cs.onSurface),
@@ -244,10 +258,13 @@ class _ThemeApp extends StatelessWidget {
         ),
       ),
       dividerTheme: DividerThemeData(
-        color: separator, thickness: 0.5, space: 0.5,
+        color: separator,
+        thickness: 0.5,
+        space: 0.5,
       ),
       tabBarTheme: TabBarThemeData(
-        labelColor: cs.primary, unselectedLabelColor: cs.onSurfaceVariant,
+        labelColor: cs.primary,
+        unselectedLabelColor: cs.onSurfaceVariant,
         indicatorColor: cs.primary,
         dividerColor: separator,
       ),
@@ -260,10 +277,147 @@ class _ThemeApp extends StatelessWidget {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(5)),
       ),
       switchTheme: SwitchThemeData(
-        thumbColor: WidgetStateProperty.resolveWith((states) =>
-            states.contains(WidgetState.selected) ? Colors.white : Colors.white),
+        thumbColor: WidgetStateProperty.resolveWith((states) => Colors.white),
         trackColor: WidgetStateProperty.resolveWith((states) =>
             states.contains(WidgetState.selected) ? cs.primary : cs.onSurfaceVariant.withValues(alpha: 0.3)),
+      ),
+    );
+  }
+}
+
+/// HIG 自适应导航壳：
+/// - 紧凑宽度（手机竖屏）：底部 Tab 栏（液态玻璃使用 GlassTabBar.bottom，默认使用 M3 NavigationBar）
+/// - 常规宽屏（平板/横屏/桌面）：自动切换为左侧 Sidebar（NavigationRail），遵循 Apple HIG Layout 建议
+class _AdaptiveHomeShell extends StatelessWidget {
+  const _AdaptiveHomeShell({
+    required this.glass,
+    required this.currentIndex,
+    required this.onTabChange,
+    required this.pages,
+  });
+
+  final bool glass;
+  final int currentIndex;
+  final ValueChanged<int> onTabChange;
+  final List<Widget> pages;
+
+  @override
+  Widget build(BuildContext context) {
+    final body = AppAnimatedTabSwitcher(index: currentIndex, children: pages);
+    final isRegular = context.isRegularWidth;
+
+    if (isRegular) {
+      return _buildSidebarShell(context, body);
+    }
+
+    if (glass) {
+      return lg.GlassScaffold(
+        backgroundColor: Colors.transparent,
+        extendBody: false,
+        body: body,
+        bottomBar: lg.GlassTabBar.bottom(
+          selectedIndex: currentIndex,
+          onTabSelected: onTabChange,
+          tabs: const [
+            lg.GlassTab(icon: Icon(Icons.home_outlined), activeIcon: Icon(Icons.home), label: '首页'),
+            lg.GlassTab(icon: Icon(Icons.bookmark_border), activeIcon: Icon(Icons.bookmark), label: '待读'),
+            lg.GlassTab(icon: Icon(Icons.person_outline), activeIcon: Icon(Icons.person), label: '我的'),
+          ],
+        ),
+      );
+    }
+
+    final brightness = Theme.of(context).brightness;
+    return Scaffold(
+      body: body,
+      bottomNavigationBar: DecoratedBox(
+        decoration: BoxDecoration(
+          border: Border(
+            top: BorderSide(color: HIG.separator(brightness), width: 0.5),
+          ),
+        ),
+        child: NavigationBar(
+          selectedIndex: currentIndex,
+          onDestinationSelected: onTabChange,
+          destinations: const [
+            NavigationDestination(
+              icon: Icon(Icons.home_outlined),
+              selectedIcon: Icon(Icons.home),
+              label: '首页',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.bookmark_border),
+              selectedIcon: Icon(Icons.bookmark),
+              label: '待读',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.person_outline),
+              selectedIcon: Icon(Icons.person),
+              label: '我的',
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// 宽屏侧边栏布局（Apple HIG Regular Width Sidebar）。
+  Widget _buildSidebarShell(BuildContext context, Widget body) {
+    final rail = NavigationRail(
+      selectedIndex: currentIndex,
+      onDestinationSelected: onTabChange,
+      labelType: NavigationRailLabelType.all,
+      backgroundColor: glass ? Colors.transparent : null,
+      destinations: const [
+        NavigationRailDestination(
+          icon: Icon(Icons.home_outlined),
+          selectedIcon: Icon(Icons.home),
+          label: Text('首页'),
+        ),
+        NavigationRailDestination(
+          icon: Icon(Icons.bookmark_border),
+          selectedIcon: Icon(Icons.bookmark),
+          label: Text('待读'),
+        ),
+        NavigationRailDestination(
+          icon: Icon(Icons.person_outline),
+          selectedIcon: Icon(Icons.person),
+          label: Text('我的'),
+        ),
+      ],
+    );
+
+    final sidebar = glass
+        ? SafeArea(
+            right: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 12, 4, 12),
+              child: GlassSurface(
+                style: GlassSurfaceStyle.hybrid,
+                radius: 24,
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: rail,
+              ),
+            ),
+          )
+        : SafeArea(
+            right: false,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                rail,
+                const VerticalDivider(width: 0.5, thickness: 0.5),
+              ],
+            ),
+          );
+
+    return Scaffold(
+      backgroundColor: glass ? Colors.transparent : null,
+      body: Row(
+        children: [
+          sidebar,
+          Expanded(child: body),
+        ],
       ),
     );
   }

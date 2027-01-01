@@ -1,3 +1,5 @@
+import 'dart:collection';
+import 'dart:isolate';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -16,6 +18,9 @@ class OfflineContentDb {
   static String? get dbPath => _dbPath;
   static int? _totalPages;
   static Map<int, int>? _typeCounts;
+  static const int _lruCapacity = 16;
+  static final LinkedHashMap<String, Map<String, dynamic>> _pageCache =
+      LinkedHashMap<String, Map<String, dynamic>>();
 
   /// 启动时自动恢复上次加载的离线库
   static Future<bool> load() async {
@@ -90,6 +95,7 @@ class OfflineContentDb {
     _loaded = false;
     _totalPages = null;
     _typeCounts = null;
+    _pageCache.clear();
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.remove(_prefsKey);
@@ -117,26 +123,54 @@ class OfflineContentDb {
   //  页面读取
   // ═══════════════════════════════════════════
 
-  /// 获取离线页面内容。返回解压后的 #page-content HTML，未找到返回 null
-  static Future<String?> getPageHtml(String link) async {
+  /// 异步解压 gzip：大体积文档（>16KB）移至后台 Isolate 解压，避免主线程掉帧。
+  static Future<String> _gzipDecodeAsync(Uint8List blob) async {
+    if (blob.length <= 16384) return gzipDecode(blob);
+    return Isolate.run(() => utf8.decode(gzip.decode(blob)));
+  }
+
+  /// 单次查询同时获取页面 HTML 与元信息，并带 16 条内存 LRU 缓存。
+  static Future<Map<String, dynamic>?> getPageWithInfo(String link) async {
     if (_db == null) return null;
     final cleanLink = link.startsWith('/') ? link.substring(1) : link;
 
+    final cached = _pageCache.remove(cleanLink);
+    if (cached != null) {
+      _pageCache[cleanLink] = cached;
+      return cached;
+    }
+
     try {
       final rows = await _db!.rawQuery(
-        'SELECT html FROM pages WHERE link = ?',
-        [cleanLink]
+        'SELECT html, title, tags FROM pages WHERE link = ? LIMIT 1',
+        [cleanLink],
       );
       if (rows.isEmpty) return null;
 
       final blob = rows.first['html'] as Uint8List?;
       if (blob == null || blob.isEmpty) return null;
 
-      return gzipDecode(blob);
+      final html = await _gzipDecodeAsync(blob);
+      final result = <String, dynamic>{
+        'html': html,
+        'title': rows.first['title'] as String? ?? '',
+        'tags': rows.first['tags'] as String? ?? '',
+      };
+      _pageCache[cleanLink] = result;
+      if (_pageCache.length > _lruCapacity) {
+        _pageCache.remove(_pageCache.keys.first);
+      }
+      return result;
     } catch (e) {
-      print('OfflineContentDb.getPageHtml error: $e');
+      print('OfflineContentDb.getPageWithInfo error: $e');
       return null;
     }
+  }
+
+  /// 获取离线页面内容。返回解压后的 #page-content HTML，未找到返回 null
+  static Future<String?> getPageHtml(String link) async {
+    final data = await getPageWithInfo(link);
+    return data?['html'] as String?;
   }
 
   /// 获取页面基本信息

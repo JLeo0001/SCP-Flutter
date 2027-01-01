@@ -5,7 +5,7 @@ import 'record_list_page.dart';
 import 'read_list_page.dart';
 import '../../core/theme/liquid_glass.dart';
 
-/// 待读页
+/// 待读页 — 4 个短标签均分布局，避免右侧空白
 class LaterPage extends StatefulWidget {
   final int initialTab;
   const LaterPage({super.key, this.initialTab = 0});
@@ -37,7 +37,7 @@ class _LaterPageState extends State<LaterPage>
         title: const Text('待读'),
         bottom: AppGlassTabBar(
           controller: _tabController,
-          isScrollable: true,
+          isScrollable: false,
           tabs: const [
             Tab(text: '待读'),
             Tab(text: '历史'),

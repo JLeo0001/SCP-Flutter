@@ -3,8 +3,11 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../core/backend/backend_service.dart';
 import '../../core/services/preference_service.dart';
-import '../detail/detail_page.dart';
+import '../../core/theme/app_motion.dart';
+import '../../core/theme/app_theme.dart';
+import '../../core/theme/hig_layout.dart';
 import '../../core/theme/liquid_glass.dart';
+import '../detail/detail_page.dart';
 
 /// 搜索页 — 通过 BackendService 统一路由（离线FTS5 / 标题搜索）
 class SearchPage extends StatefulWidget {
@@ -44,7 +47,7 @@ class _SearchPageState extends State<SearchPage> {
 
   void _onSearchChanged(String keyword) {
     _debounce?.cancel();
-    _debounce = Timer(const Duration(milliseconds: 300), () {
+    _debounce = Timer(const Duration(milliseconds: 260), () {
       _search(keyword);
     });
   }
@@ -66,9 +69,9 @@ class _SearchPageState extends State<SearchPage> {
       if (!mounted || id != _searchId) return;
       setState(() {
         _results = results;
-        // 有 snippet 说明走了 FTS5 全文搜索
-        _isOfflineSearch = results.any((r) =>
-            (r['snippet'] as String? ?? '').isNotEmpty);
+        _isOfflineSearch = results.any(
+          (r) => (r['snippet'] as String? ?? '').isNotEmpty,
+        );
         _searching = false;
       });
     } catch (_) {
@@ -76,24 +79,25 @@ class _SearchPageState extends State<SearchPage> {
     }
   }
 
-  bool get _canFts => _backend.isOfflineAvailable &&
-      PreferenceService.getPreferOffline();
+  bool get _canFts =>
+      _backend.isOfflineAvailable && PreferenceService.getPreferOffline();
 
   IconData _typeIcon(int? scpType) {
     return switch (scpType) {
-      1 || 2 => Icons.description,        // SCP
-      7 || 8 => Icons.auto_stories,       // 故事
-      9 || 10 => Icons.bookmark,          // 设定
-      17 => Icons.groups,                 // GoI
-      21 || 22 => Icons.explore,          // 漫游
-      24 => Icons.info_outline,           // 信息页
-      _ => Icons.article,
+      1 || 2 => Icons.description_outlined, // SCP
+      7 || 8 => Icons.auto_stories_outlined, // 故事
+      9 || 10 => Icons.bookmark_border, // 设定
+      17 => Icons.groups_outlined, // GoI
+      21 || 22 => Icons.explore_outlined, // 漫游
+      24 => Icons.info_outline, // 信息页
+      _ => Icons.article_outlined,
     };
   }
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final marginH = context.higHorizontalMargin;
 
     return Scaffold(
       appBar: AppGlassAppBar(
@@ -103,7 +107,7 @@ class _SearchPageState extends State<SearchPage> {
           decoration: InputDecoration(
             hintText: _canFts ? '全文搜索SCP文档...' : '搜索SCP标题...',
             border: InputBorder.none,
-            hintStyle: TextStyle(color: cs.onSurface.withValues(alpha: 0.4)),
+            hintStyle: TextStyle(color: cs.onSurface.withValues(alpha: 0.45)),
           ),
           style: TextStyle(color: cs.onSurface),
           onChanged: _onSearchChanged,
@@ -113,97 +117,118 @@ class _SearchPageState extends State<SearchPage> {
           ? const Center(child: AppGlassCircularProgressIndicator())
           : _results.isEmpty
               ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.search,
+                          size: 64,
+                          color: cs.onSurface.withValues(alpha: 0.16),
+                        ),
+                        const SizedBox(height: 16),
+                        Text(
+                          _canFts
+                              ? '输入关键词搜索文档全文'
+                              : '输入关键词搜索SCP标题\n(加载离线数据库后可搜索全文)',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: cs.onSurface.withValues(alpha: 0.48),
+                            fontSize: HIG.subhead,
+                            height: 1.5,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              : HigContentContainer(
+                  padding: EdgeInsets.symmetric(horizontal: marginH),
                   child: Column(
-                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Icon(Icons.search, size: 64,
-                          color: cs.onSurface.withValues(alpha: 0.15)),
-                      const SizedBox(height: 16),
-                      Text(
-                        _canFts
-                            ? '输入关键词搜索文档全文'
-                            : '输入关键词搜索SCP标题\n(加载离线数据库后可搜索全文)',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          color: cs.onSurface.withValues(alpha: 0.4),
-                          fontSize: 14,
+                      if (_isOfflineSearch)
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(4, 12, 4, 6),
+                          child: Text(
+                            '全文搜索 ${_results.length} 条结果',
+                            style: TextStyle(
+                              fontSize: HIG.caption1,
+                              fontWeight: FontWeight.w500,
+                              color: cs.primary,
+                            ),
+                          ),
+                        ),
+                      Expanded(
+                        child: ListView.builder(
+                          physics: const BouncingScrollPhysics(),
+                          padding: const EdgeInsets.only(top: 8, bottom: 24),
+                          itemCount: _results.length,
+                          itemBuilder: (context, i) {
+                            final item = _results[i];
+                            final link = item['link'] as String? ?? '';
+                            final title = item['title'] as String? ?? '';
+                            final snippet = item['snippet'] as String? ?? '';
+                            final scpType = item['scp_type'] as int?;
+                            final index = item['_index'] as int?;
+
+                            return AppPressable(
+                              pressedScale: 0.985,
+                              child: GlassCard(
+                                margin: const EdgeInsets.only(bottom: 8),
+                                child: AppGlassListTile(
+                                  leading: Icon(
+                                    _typeIcon(scpType),
+                                    size: 20,
+                                    color: cs.primary.withValues(alpha: 0.75),
+                                  ),
+                                  title: Text(
+                                    title,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                  subtitle: snippet.isNotEmpty
+                                      ? Padding(
+                                          padding: const EdgeInsets.only(top: 4),
+                                          child: Text(
+                                            _stripTags(snippet),
+                                            maxLines: 2,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontSize: HIG.caption1,
+                                              color: cs.onSurface
+                                                  .withValues(alpha: 0.55),
+                                            ),
+                                          ),
+                                        )
+                                      : null,
+                                  trailing:
+                                      const Icon(Icons.chevron_right, size: 18),
+                                  onTap: () {
+                                    final cleanLink = link.startsWith('/')
+                                        ? link.substring(1)
+                                        : link;
+                                    Navigator.push(
+                                      context,
+                                      MaterialPageRoute(
+                                        builder: (_) => DetailPage(
+                                          link: cleanLink,
+                                          title: title,
+                                          scpType: scpType,
+                                          index: index,
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                ),
+                              ),
+                            );
+                          },
                         ),
                       ),
                     ],
                   ),
-                )
-              : Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (_isOfflineSearch)
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-                        child: Text(
-                          '全文搜索 ${_results.length} 条结果',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: cs.primary,
-                          ),
-                        ),
-                      ),
-                    Expanded(
-                      child: ListView.builder(
-                        itemCount: _results.length,
-                        itemBuilder: (context, i) {
-                          final item = _results[i];
-                          final link = item['link'] as String? ?? '';
-                          final title = item['title'] as String? ?? '';
-                          final snippet = item['snippet'] as String? ?? '';
-                          final scpType = item['scp_type'] as int?;
-                          final index = item['_index'] as int?;
-
-                          return AppGlassListTile(
-                            leading: Icon(
-                              _typeIcon(scpType),
-                              size: 20,
-                              color: cs.primary.withValues(alpha: 0.6),
-                            ),
-                            title: Text(
-                              title,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            subtitle: snippet.isNotEmpty
-                                ? Padding(
-                                    padding: const EdgeInsets.only(top: 4),
-                                    child: Text(
-                                      _stripTags(snippet),
-                                      maxLines: 2,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        color: cs.onSurface.withValues(alpha: 0.5),
-                                      ),
-                                    ),
-                                  )
-                                : null,
-                            trailing: const Icon(Icons.chevron_right, size: 18),
-                            onTap: () {
-                              final cleanLink = link.startsWith('/')
-                                  ? link.substring(1)
-                                  : link;
-                              Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (_) => DetailPage(
-                                    link: cleanLink,
-                                    title: title,
-                                    scpType: scpType,
-                                    index: index,
-                                  ),
-                                ),
-                              );
-                            },
-                          );
-                        },
-                      ),
-                    ),
-                  ],
                 ),
     );
   }

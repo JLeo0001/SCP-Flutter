@@ -1508,11 +1508,14 @@ $content
   @override
   Widget build(BuildContext context) {
     final fullScreen = PreferenceService.getFullScreen();
-    final pal = _ReadingPalette.of(PreferenceService.getReadingTheme(), Theme.of(context).brightness);
+    final readingTheme = PreferenceService.getReadingTheme();
+    final glass = context.liquidGlass.enabled;
+    final pal = _ReadingPalette.of(readingTheme, Theme.of(context).brightness);
+    final useGlassChrome = glass && readingTheme == 0;
     return Scaffold(
-      backgroundColor: pal.bgColor,
+      backgroundColor: useGlassChrome ? Colors.transparent : pal.bgColor,
       appBar: fullScreen ? null : AppGlassAppBar(
-        backgroundColor: pal.bgColor,
+        backgroundColor: useGlassChrome ? Colors.transparent : pal.bgColor,
         foregroundColor: pal.fgColor,
         title: Text(widget.title, maxLines: 1, overflow: TextOverflow.ellipsis),
         actions: [

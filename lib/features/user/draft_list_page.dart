@@ -110,7 +110,7 @@ class _DraftListPageState extends State<DraftListPage> {
                 });
                 _loadDrafts();
               }
-              Navigator.pop(ctx);
+              if (ctx.mounted) Navigator.pop(ctx);
             },
             child: const Text('删除', style: TextStyle(color: Colors.red)),
           ),
@@ -253,7 +253,7 @@ class _DraftListPageState extends State<DraftListPage> {
                       ),
                       if (_searchController.text.isEmpty) ...[
                         const SizedBox(height: 24),
-                        FilledButton.icon(
+                        AppGlassFilledButton(
                           onPressed: () {
                             Navigator.push(
                               context,
@@ -263,8 +263,8 @@ class _DraftListPageState extends State<DraftListPage> {
                               ),
                             );
                           },
-                          icon: const Icon(Icons.add, size: 18),
-                          label: const Text('新建草稿'),
+                          icon: Icons.add,
+                          label: '新建草稿',
                         ),
                       ],
                     ],

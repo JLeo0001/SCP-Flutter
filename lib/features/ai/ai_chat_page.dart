@@ -461,10 +461,11 @@ class _AiChatPageState extends State<AiChatPage> {
             : cap.feature.contextMode == 'none'
                 ? ' · 不带正文'
                 : ' · 注入正文';
+    final glass = context.liquidGlass.enabled;
     return Scaffold(
-        backgroundColor: widget.bg,
+        backgroundColor: glass ? Colors.transparent : widget.bg,
         appBar: AppGlassAppBar(
-          backgroundColor: widget.bg,
+          backgroundColor: glass ? Colors.transparent : widget.bg,
           foregroundColor: fg,
           elevation: 0,
           title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

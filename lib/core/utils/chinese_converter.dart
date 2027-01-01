@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:isolate';
 import 'package:flutter/services.dart';
 
 /// 简繁转换器 — 基于 OpenCC 官方词典（Apache-2.0）
@@ -6,8 +7,7 @@ import 'package:flutter/services.dart';
 /// 词典文件（assets/data/，来自 BYVoid/OpenCC 发布版 opencc-data 1.4.1）：
 ///   - TSCharacters.txt / TSPhrases.txt  : 繁→简（单字 + 短语）
 ///   - STCharacters.txt / STPhrases.txt  : 简→繁（单字 + 短语）
-/// 算法与 OpenCC 标准配置一致：先做短语最长匹配（forward maximum matching），
-/// 未命中短语时再查单字词典；多值条目取第一个映射（OpenCC 默认行为）。
+/// 优化：4 份词典并行读取 + Dart 3 Isolate.run 后台解析，避免 1.1MB 词典阻塞 UI 主线程。
 class ChineseConverter {
   static const _assetDir = 'assets/data';
 
@@ -23,8 +23,7 @@ class ChineseConverter {
   static bool _loaded = false;
   static Future<void>? _loading;
 
-  /// 确保词典已加载（幂等；首次调用异步解析，之后直接返回）。
-  /// 使用转换前先 await 一次。
+  /// 确保词典已加载（幂等；首次调用并行异步解析，之后直接返回）。
   static Future<void> ensureLoaded() {
     if (_loaded) return Future.value();
     return _loading ??= _load();
@@ -32,28 +31,54 @@ class ChineseConverter {
 
   static Future<void> _load() async {
     try {
-      _t2sPhrases = await _loadDict('$_assetDir/TSPhrases.txt');
-      _t2sChars = await _loadDict('$_assetDir/TSCharacters.txt');
-      _s2tPhrases = await _loadDict('$_assetDir/STPhrases.txt');
-      _s2tChars = await _loadDict('$_assetDir/STCharacters.txt');
+      // 并行读取全部 4 份 OpenCC 词典资产
+      final raw = await Future.wait<String>([
+        rootBundle.loadString('$_assetDir/TSPhrases.txt'),
+        rootBundle.loadString('$_assetDir/TSCharacters.txt'),
+        rootBundle.loadString('$_assetDir/STPhrases.txt'),
+        rootBundle.loadString('$_assetDir/STCharacters.txt'),
+      ]);
 
-      final starts = <String>{};
-      for (final map in [_t2sPhrases!, _s2tPhrases!]) {
-        for (final key in map.keys) {
-          if (key.length > _maxPhraseLen) _maxPhraseLen = key.length;
-          starts.add(key[0]);
-        }
-      }
-      _phraseStarts = starts;
+      // 将词典解析与前缀索引构建移至后台 Isolate，避免主线程掉帧
+      final parsed = await Isolate.run<_ParsedDicts>(() => _parseAll(raw));
+      _t2sPhrases = parsed.t2sPhrases;
+      _t2sChars = parsed.t2sChars;
+      _s2tPhrases = parsed.s2tPhrases;
+      _s2tChars = parsed.s2tChars;
+      _maxPhraseLen = parsed.maxPhraseLen;
+      _phraseStarts = parsed.phraseStarts;
       _loaded = true;
     } finally {
       _loading = null;
     }
   }
 
+  static _ParsedDicts _parseAll(List<String> raw) {
+    final t2sPhrases = _parseDictText(raw[0]);
+    final t2sChars = _parseDictText(raw[1]);
+    final s2tPhrases = _parseDictText(raw[2]);
+    final s2tChars = _parseDictText(raw[3]);
+
+    var maxLen = 1;
+    final starts = <String>{};
+    for (final map in [t2sPhrases, s2tPhrases]) {
+      for (final key in map.keys) {
+        if (key.length > maxLen) maxLen = key.length;
+        starts.add(key[0]);
+      }
+    }
+    return _ParsedDicts(
+      t2sPhrases: t2sPhrases,
+      t2sChars: t2sChars,
+      s2tPhrases: s2tPhrases,
+      s2tChars: s2tChars,
+      maxPhraseLen: maxLen,
+      phraseStarts: starts,
+    );
+  }
+
   /// 解析 OpenCC 词典文本：`key\tvalue1 value2 ...`，取第一个映射。
-  static Future<Map<String, String>> _loadDict(String path) async {
-    final text = await rootBundle.loadString(path);
+  static Map<String, String> _parseDictText(String text) {
     final map = <String, String>{};
     final lines = const LineSplitter().convert(text);
     for (final line in lines) {
@@ -85,7 +110,6 @@ class ChineseConverter {
     final n = text.length;
     int i = 0;
     while (i < n) {
-      // 短语最长匹配：只有当前字符能作为某条短语开头时才扫描
       if (starts.contains(text[i])) {
         final maxTry = (n - i) < _maxPhraseLen ? (n - i) : _maxPhraseLen;
         String? hit;
@@ -100,11 +124,28 @@ class ChineseConverter {
         }
         if (hit != null) continue;
       }
-      // 单字兜底
       final c = text[i];
       buf.write(chars[c] ?? c);
       i++;
     }
     return buf.toString();
   }
+}
+
+class _ParsedDicts {
+  const _ParsedDicts({
+    required this.t2sPhrases,
+    required this.t2sChars,
+    required this.s2tPhrases,
+    required this.s2tChars,
+    required this.maxPhraseLen,
+    required this.phraseStarts,
+  });
+
+  final Map<String, String> t2sPhrases;
+  final Map<String, String> t2sChars;
+  final Map<String, String> s2tPhrases;
+  final Map<String, String> s2tChars;
+  final int maxPhraseLen;
+  final Set<String> phraseStarts;
 }

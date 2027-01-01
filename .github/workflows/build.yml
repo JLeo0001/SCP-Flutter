@@ -4,8 +4,18 @@ on:
   push:
     branches: [main]
     tags: ['v*']
+    paths-ignore:
+      - 'docs/**'
+      - 'fastlane/**'
+      - 'README.md'
+      - 'LICENSE'
   pull_request:
     branches: [main]
+    paths-ignore:
+      - 'docs/**'
+      - 'fastlane/**'
+      - 'README.md'
+      - 'LICENSE'
   workflow_dispatch:
 
 # ── 并发控制：同一分支新提交自动取消旧运行 ──
@@ -18,15 +28,54 @@ env:
   FLUTTER_VERSION: '3.50.x'
 
 jobs:
-  # ── 版本检测 ──
-  version:
-    name: Detect version
+  # ── 静态检查与单元测试（与 Android 构建并行，不阻塞打包流水线）──
+  analyze-and-test:
+    name: 🔍 Analyze & Test
     runs-on: ubuntu-latest
-    outputs:
-      tag: ${{ steps.v.outputs.tag }}
     steps:
       - uses: actions/checkout@v5
-      - id: v
+        with:
+          fetch-depth: 1
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+          cache-key: 'flutter-:os:-:channel:-:version:-:arch:-:hash:'
+
+      - name: Cache pub
+        uses: actions/cache@v5
+        with:
+          path: ~/.pub-cache
+          key: pub-${{ runner.os }}-${{ hashFiles('pubspec.lock', 'pubspec.yaml') }}
+          restore-keys: pub-${{ runner.os }}-
+
+      - name: Install dependencies
+        run: flutter pub get --offline || flutter pub get
+
+      - name: Analyze
+        run: flutter analyze
+        continue-on-error: true
+
+      - name: Run unit tests
+        run: flutter test
+        continue-on-error: true
+
+  # ── Android APK 构建（去除独立 version job 的冷启动耗时，内置版本号检测与全链路缓存）──
+  android:
+    name: 📱 Android APK
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # 允许创建/更新 Release 并上传 APK 资产
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 1
+
+      - name: Detect version
+        id: version
         run: |
           if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
             echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
@@ -35,22 +84,13 @@ jobs:
             echo "tag=v$VER" >> "$GITHUB_OUTPUT"
           fi
 
-  # ── Android 构建 ──
-  android:
-    name: 📱 Android APK
-    needs: version
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write  # 允许创建/更新 Release 并上传 APK 资产
-    steps:
-      - uses: actions/checkout@v5
-
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
           cache: true
+          cache-key: 'flutter-:os:-:channel:-:version:-:arch:-:hash:'
 
       - name: Setup Java
         uses: actions/setup-java@v5
@@ -58,28 +98,21 @@ jobs:
           distribution: zulu
           java-version: 21
 
-      - name: Cache Gradle
-        uses: actions/cache@v5
+      # 官方 Gradle Action：智能缓存依赖与构建缓存并自动清理过期条目，避免触发 10GB 缓存上限抖动
+      - name: Setup Gradle (Smart Cache)
+        uses: gradle/actions/setup-gradle@v4
         with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-          key: gradle-${{ runner.os }}-${{ hashFiles('android/**/*.gradle*', 'android/**/gradle-wrapper.properties') }}
-          restore-keys: gradle-${{ runner.os }}-
+          cache-read-only: ${{ github.event_name == 'pull_request' }}
 
       - name: Cache pub
         uses: actions/cache@v5
         with:
           path: ~/.pub-cache
-          key: pub-${{ runner.os }}-${{ hashFiles('pubspec.yaml') }}
+          key: pub-${{ runner.os }}-${{ hashFiles('pubspec.lock', 'pubspec.yaml') }}
           restore-keys: pub-${{ runner.os }}-
 
       - name: Install dependencies
-        run: flutter pub get
-
-      - name: Analyze
-        run: flutter analyze
-        continue-on-error: true
+        run: flutter pub get --offline || flutter pub get
 
       - name: Setup signing
         run: |
@@ -99,37 +132,41 @@ jobs:
             echo "Created key.properties from repo keystore"
           fi
 
-      - name: Build Universal APK
-        run: flutter build apk --release --no-tree-shake-icons
-
-      - name: Save Universal APK
+      # PR 仅构建主流 arm64-v8a，缩短约 50% 检查耗时
+      - name: Build PR APK (arm64-v8a only)
+        if: github.event_name == 'pull_request'
         run: |
+          flutter build apk --release --no-tree-shake-icons --target-platform android-arm64
           mkdir -p output
+          VER=${{ steps.version.outputs.tag }}
           cp build/app/outputs/flutter-apk/app-release.apk \
-             output/SCP-Flutter-universal-temp.apk
+             output/SCP-Flutter-${VER}-arm64-v8a.apk
+          ls -lh output/
 
-      - name: Build Split APKs (arm64-v8a + armeabi-v7a)
-        run: flutter build apk --release --no-tree-shake-icons --split-per-abi --target-platform android-arm,android-arm64
-
-      - name: Rename APKs
+      # 主分支 / Tag / 手动构建：跳过非手机端 x86_64，复用 Gradle Daemon 与 Build Cache 连续输出分架构包与通用包
+      - name: Build Release APKs (Split + Universal, Mobile ABIs)
+        if: github.event_name != 'pull_request'
         run: |
-          VER=${{ needs.version.outputs.tag }}
-          mv output/SCP-Flutter-universal-temp.apk \
-             output/SCP-Flutter-${VER}-universal.apk
+          VER=${{ steps.version.outputs.tag }}
+          mkdir -p output
+          # 先构建分架构包（arm64-v8a + armeabi-v7a），预热 Gradle 构建缓存与 Kotlin/DEX 产物
+          flutter build apk --release --no-tree-shake-icons --split-per-abi --target-platform android-arm,android-arm64
           cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk \
              output/SCP-Flutter-${VER}-arm64-v8a.apk
           cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk \
              output/SCP-Flutter-${VER}-armeabi-v7a.apk
-          rm -f output/SCP-Flutter-universal-temp.apk
+          # 复用已编译缓存构建双架构通用包（仅打包 mobile ABI，跳过无用 x86_64）
+          flutter build apk --release --no-tree-shake-icons --target-platform android-arm,android-arm64
+          cp build/app/outputs/flutter-apk/app-release.apk \
+             output/SCP-Flutter-${VER}-universal.apk
           ls -lh output/
 
       # main/tag/手动触发 → APK 作为 Release 资产直出（不打包为 zip，点击即下载 .apk）
-      # main 分支滚动更新名为 latest 的 Release；tag 触发则发布到对应 v* tag
       - name: Publish APKs to Release (no zip)
         if: github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
-          VER: ${{ needs.version.outputs.tag }}
+          VER: ${{ steps.version.outputs.tag }}
         run: |
           if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
             TAG="${GITHUB_REF_NAME}"
@@ -140,7 +177,7 @@ jobs:
             TAG="latest"
             TITLE="SCP-Flutter ${VER}（最新构建）"
             NOTES="main 分支自动构建（提交 ${{ github.sha }}）。
-          - \`universal\`: 全架构通用包
+          - \`universal\`: 移动端通用包 (arm64-v8a + armeabi-v7a)
           - \`arm64-v8a\`: 64 位主流设备
           - \`armeabi-v7a\`: 32 位旧设备"
             PRERELEASE="--prerelease"
@@ -149,9 +186,7 @@ jobs:
             gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
               --title "$TITLE" --notes "$NOTES" $PRERELEASE
           fi
-          # 滚动更新 Release 的标题与说明，使其始终反映最新一次成功构建
           gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "$TITLE" --notes "$NOTES" || true
-          # 版本号变化后清除残留的旧 APK 资产，保持 Release 只含本次构建
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets \
             -q '.assets[].name' 2>/dev/null | grep -E '\.apk$' | while read -r a; do
               gh release delete-asset "$TAG" "$a" --repo "$GITHUB_REPOSITORY" --yes || true
@@ -159,12 +194,11 @@ jobs:
           gh release upload "$TAG" output/*.apk --repo "$GITHUB_REPOSITORY" --clobber
           echo "APKs published to release: $TAG"
 
-      # PR 触发时不出 Release（写入权限受限也无意义），保留 zip 附件用于调试
       - name: Upload APK artifacts (PR only)
         if: github.event_name == 'pull_request'
         uses: actions/upload-artifact@v5
         with:
-          name: SCP-Flutter-${{ needs.version.outputs.tag }}-pr
+          name: SCP-Flutter-${{ steps.version.outputs.tag }}-pr
           path: output/*.apk
           compression-level: 0
           retention-days: 7

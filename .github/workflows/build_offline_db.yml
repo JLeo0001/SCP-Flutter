@@ -13,6 +13,10 @@ on:
   schedule:
     - cron: '0 0 * * 0'   # 每周日 00:00 UTC
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: write
 
@@ -25,7 +29,7 @@ jobs:
     timeout-minutes: 360  # 6小时上限
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Setup Python
         uses: actions/setup-python@v5

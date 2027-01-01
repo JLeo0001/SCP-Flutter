@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'app_motion.dart';
 import 'shadcn_shell.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart' as lg;
 
@@ -772,21 +773,21 @@ class GlassCard extends StatelessWidget {
     }
     // 指南建议：滚动列表里的卡片用 solid（零着色器成本），
     // 高对比度模式也回退到实体卡片。
-    final surface = lg.GlassContainer.card(
-      surfaceStyle: lg.GlassSurfaceStyle.solid,
-      padding: padding,
-      margin: margin,
-      color: color,
-      child: child,
+    final surface = RepaintBoundary(
+      child: lg.GlassContainer.card(
+        surfaceStyle: lg.GlassSurfaceStyle.solid,
+        padding: padding,
+        margin: margin,
+        color: color,
+        child: child,
+      ),
     );
-    final wrapped = onTap == null
-        ? surface
-        : GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: onTap,
-            child: surface,
-          );
-    return wrapped;
+    if (onTap == null) return surface;
+    return AppPressable(
+      onTap: onTap,
+      pressedScale: 0.985,
+      child: surface,
+    );
   }
 }
 
@@ -1972,6 +1973,7 @@ class AppGlassFilledButton extends StatelessWidget {
     super.key,
     required this.label,
     this.icon,
+    this.iconWidget,
     this.onPressed,
     this.width,
     this.height,
@@ -1979,6 +1981,7 @@ class AppGlassFilledButton extends StatelessWidget {
 
   final String label;
   final IconData? icon;
+  final Widget? iconWidget;
   final VoidCallback? onPressed;
   final double? width;
   final double? height;
@@ -1987,12 +1990,13 @@ class AppGlassFilledButton extends StatelessWidget {
   Widget build(BuildContext context) {
     if (context.liquidGlass.enabled) {
       final cs = Theme.of(context).colorScheme;
+      final leading = iconWidget ?? (icon != null ? Icon(icon, size: 18, color: cs.onSurface) : null);
       Widget content = Row(mainAxisSize: MainAxisSize.min, children: [
-        if (icon != null) ...[
-          Icon(icon, size: 18, color: cs.onSurface),
+        if (leading != null) ...[
+          leading,
           const SizedBox(width: 8),
         ],
-        Text(label, style: TextStyle(color: cs.onSurface)),
+        Text(label, style: TextStyle(color: cs.onSurface, fontWeight: FontWeight.w500)),
       ]);
       if (onPressed == null) {
         content = Opacity(opacity: 0.5, child: content);
@@ -2007,24 +2011,26 @@ class AppGlassFilledButton extends StatelessWidget {
         child: content,
       );
     }
-    if (icon != null) {
-      return FilledButton.icon(
-        onPressed: onPressed,
-        icon: Icon(icon),
-        label: Text(label),
-      );
-    }
-    return FilledButton(onPressed: onPressed, child: Text(label));
+    final leading = iconWidget ?? (icon != null ? Icon(icon, size: 18) : null);
+    final btn = leading != null
+        ? FilledButton.icon(
+            onPressed: onPressed,
+            icon: leading,
+            label: Text(label),
+          )
+        : FilledButton(onPressed: onPressed, child: Text(label));
+    return AppPressable(enabled: onPressed != null, pressedScale: 0.97, child: btn);
   }
 }
 
-/// 描边次按钮：玻璃模式用 GlassButton.custom（filled 玻璃），
-/// 其余主题原样 OutlinedButton / OutlinedButton.icon。
-class AppGlassOutlinedButton extends StatelessWidget {
-  const AppGlassOutlinedButton({
+/// 色调次主按钮：玻璃模式用 GlassButton.custom（filled 玻璃），
+/// 其余主题原样 FilledButton.tonal / FilledButton.tonalIcon。
+class AppGlassTonalButton extends StatelessWidget {
+  const AppGlassTonalButton({
     super.key,
     required this.label,
     this.icon,
+    this.iconWidget,
     this.onPressed,
     this.width,
     this.height,
@@ -2032,6 +2038,7 @@ class AppGlassOutlinedButton extends StatelessWidget {
 
   final String label;
   final IconData? icon;
+  final Widget? iconWidget;
   final VoidCallback? onPressed;
   final double? width;
   final double? height;
@@ -2040,12 +2047,13 @@ class AppGlassOutlinedButton extends StatelessWidget {
   Widget build(BuildContext context) {
     if (context.liquidGlass.enabled) {
       final cs = Theme.of(context).colorScheme;
+      final leading = iconWidget ?? (icon != null ? Icon(icon, size: 18, color: cs.onSurface) : null);
       Widget content = Row(mainAxisSize: MainAxisSize.min, children: [
-        if (icon != null) ...[
-          Icon(icon, size: 18, color: cs.onSurface),
+        if (leading != null) ...[
+          leading,
           const SizedBox(width: 8),
         ],
-        Text(label, style: TextStyle(color: cs.onSurface)),
+        Text(label, style: TextStyle(color: cs.onSurface, fontWeight: FontWeight.w500)),
       ]);
       if (onPressed == null) {
         content = Opacity(opacity: 0.5, child: content);
@@ -2060,14 +2068,72 @@ class AppGlassOutlinedButton extends StatelessWidget {
         child: content,
       );
     }
-    if (icon != null) {
-      return OutlinedButton.icon(
-        onPressed: onPressed,
-        icon: Icon(icon),
-        label: Text(label),
+    final leading = iconWidget ?? (icon != null ? Icon(icon, size: 18) : null);
+    final btn = leading != null
+        ? FilledButton.tonalIcon(
+            onPressed: onPressed,
+            icon: leading,
+            label: Text(label),
+          )
+        : FilledButton.tonal(onPressed: onPressed, child: Text(label));
+    return AppPressable(enabled: onPressed != null, pressedScale: 0.97, child: btn);
+  }
+}
+
+/// 描边次按钮：玻璃模式用 GlassButton.custom（filled 玻璃），
+/// 其余主题原样 OutlinedButton / OutlinedButton.icon。
+class AppGlassOutlinedButton extends StatelessWidget {
+  const AppGlassOutlinedButton({
+    super.key,
+    required this.label,
+    this.icon,
+    this.iconWidget,
+    this.onPressed,
+    this.width,
+    this.height,
+  });
+
+  final String label;
+  final IconData? icon;
+  final Widget? iconWidget;
+  final VoidCallback? onPressed;
+  final double? width;
+  final double? height;
+
+  @override
+  Widget build(BuildContext context) {
+    if (context.liquidGlass.enabled) {
+      final cs = Theme.of(context).colorScheme;
+      final leading = iconWidget ?? (icon != null ? Icon(icon, size: 18, color: cs.onSurface) : null);
+      Widget content = Row(mainAxisSize: MainAxisSize.min, children: [
+        if (leading != null) ...[
+          leading,
+          const SizedBox(width: 8),
+        ],
+        Text(label, style: TextStyle(color: cs.onSurface, fontWeight: FontWeight.w500)),
+      ]);
+      if (onPressed == null) {
+        content = Opacity(opacity: 0.5, child: content);
+      }
+      return lg.GlassButton.custom(
+        onTap: onPressed ?? () {},
+        label: label,
+        style: lg.GlassButtonStyle.filled,
+        quality: lg.GlassQuality.standard,
+        width: width,
+        height: height ?? 44,
+        child: content,
       );
     }
-    return OutlinedButton(onPressed: onPressed, child: Text(label));
+    final leading = iconWidget ?? (icon != null ? Icon(icon, size: 18) : null);
+    final btn = leading != null
+        ? OutlinedButton.icon(
+            onPressed: onPressed,
+            icon: leading,
+            label: Text(label),
+          )
+        : OutlinedButton(onPressed: onPressed, child: Text(label));
+    return AppPressable(enabled: onPressed != null, pressedScale: 0.97, child: btn);
   }
 }
 
@@ -2151,6 +2217,133 @@ class AppGlassMenuButton extends StatelessWidget {
               onTap: () => onSelected(e.value),
             ),
       ],
+    );
+  }
+}
+
+
+/// 分段选择控件：玻璃模式用 GlassTabs（滑动玻璃镜片），其余主题原样 SegmentedButton。
+class AppGlassSegmentedButton<T> extends StatelessWidget {
+  const AppGlassSegmentedButton({
+    super.key,
+    required this.segments,
+    required this.selected,
+    required this.onSelected,
+  });
+
+  final List<ButtonSegment<T>> segments;
+  final T selected;
+  final ValueChanged<T> onSelected;
+
+  String _segmentLabel(ButtonSegment<T> seg) {
+    final l = seg.label;
+    if (l is Text) return l.data ?? '';
+    return seg.tooltip ?? '';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!context.liquidGlass.enabled) {
+      return SegmentedButton<T>(
+        segments: segments,
+        selected: {selected},
+        onSelectionChanged: (v) => onSelected(v.first),
+        showSelectedIcon: false,
+      );
+    }
+    return GlassTabs<T>(
+      value: selected,
+      onChanged: onSelected,
+      options: [
+        for (final s in segments)
+          GlassTabOption<T>(value: s.value, label: _segmentLabel(s)),
+      ],
+    );
+  }
+}
+
+/// 单选行：玻璃模式用 GlassListTile + 玻璃选中态，其余主题原样 RadioListTile。
+class AppGlassRadioTile<T> extends StatelessWidget {
+  const AppGlassRadioTile({
+    super.key,
+    required this.title,
+    required this.value,
+    required this.groupValue,
+    required this.onChanged,
+    this.leading,
+  });
+
+  final Widget title;
+  final T value;
+  final T? groupValue;
+  final ValueChanged<T?>? onChanged;
+  final Widget? leading;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!context.liquidGlass.enabled) {
+      return RadioListTile<T>(
+        title: title,
+        secondary: leading,
+        value: value,
+        groupValue: groupValue,
+        onChanged: onChanged,
+      );
+    }
+    final selected = value == groupValue;
+    final t = context.liquidGlass.tokens;
+    return lg.GlassListTile(
+      leading: leading,
+      title: title,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      onTap: onChanged == null ? null : () => onChanged!(value),
+      trailing: AnimatedSwitcher(
+        duration: AppMotion.reduceMotion(context) ? Duration.zero : AppMotion.fast,
+        child: selected
+            ? Icon(Icons.check_circle, key: const ValueKey(true), color: t.accent, size: 22)
+            : Icon(Icons.radio_button_unchecked,
+                key: const ValueKey(false),
+                color: t.textMuted.withValues(alpha: 0.6),
+                size: 22),
+      ),
+    );
+  }
+}
+
+/// 复选行：玻璃模式用 GlassListTile + AppGlassCheckbox，其余主题原样 CheckboxListTile。
+class AppGlassCheckboxTile extends StatelessWidget {
+  const AppGlassCheckboxTile({
+    super.key,
+    required this.title,
+    this.subtitle,
+    required this.value,
+    required this.onChanged,
+    this.dense = false,
+  });
+
+  final Widget title;
+  final Widget? subtitle;
+  final bool value;
+  final ValueChanged<bool?>? onChanged;
+  final bool dense;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!context.liquidGlass.enabled) {
+      return CheckboxListTile(
+        dense: dense,
+        title: title,
+        subtitle: subtitle,
+        value: value,
+        onChanged: onChanged,
+      );
+    }
+    return lg.GlassListTile(
+      title: title,
+      subtitle: subtitle,
+      contentPadding: EdgeInsets.symmetric(horizontal: 14, vertical: dense ? 4 : 8),
+      onTap: onChanged == null ? null : () => onChanged!(!value),
+      trailing: AppGlassCheckbox(value: value, onChanged: onChanged),
     );
   }
 }

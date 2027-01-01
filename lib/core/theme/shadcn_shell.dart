@@ -1,4 +1,5 @@
 import 'package:animations/animations.dart';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
@@ -52,7 +53,32 @@ class AppShadShell extends StatelessWidget {
   }
 }
 
-/// animations 包的 FadeThrough 页面转场，接入 ThemeData.pageTransitionsTheme。
+/// animations 包的 SharedAxis 水平空间转场，兼具层级方向感与流畅过渡。
+class AppFluidPageTransitionsBuilder extends PageTransitionsBuilder {
+  const AppFluidPageTransitionsBuilder();
+
+  @override
+  Widget buildTransitions<T>(
+    PageRoute<T> route,
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) {
+    if (MediaQuery.maybeDisableAnimationsOf(context) ?? false) {
+      return child;
+    }
+    return SharedAxisTransition(
+      animation: animation,
+      secondaryAnimation: secondaryAnimation,
+      transitionType: SharedAxisTransitionType.horizontal,
+      fillColor: Colors.transparent,
+      child: child,
+    );
+  }
+}
+
+/// 兼容保留：animations 包的 FadeThrough 页面转场。
 class AppFadeThroughPageTransitionsBuilder extends PageTransitionsBuilder {
   const AppFadeThroughPageTransitionsBuilder();
 
@@ -70,19 +96,21 @@ class AppFadeThroughPageTransitionsBuilder extends PageTransitionsBuilder {
     return FadeThroughTransition(
       animation: animation,
       secondaryAnimation: secondaryAnimation,
+      fillColor: Colors.transparent,
       child: child,
     );
   }
 }
 
-/// 所有平台统一使用 FadeThrough 转场。
+/// 全平台统一流体页面转场（iOS/macOS 原生视差手势返回，Android/Desktop 使用水平共享轴动效）。
+/// fillColor: Colors.transparent 确保液态玻璃模式下转场不闪白底。
 const PageTransitionsTheme appPageTransitionsTheme = PageTransitionsTheme(
   builders: <TargetPlatform, PageTransitionsBuilder>{
-    TargetPlatform.android: AppFadeThroughPageTransitionsBuilder(),
-    TargetPlatform.iOS: AppFadeThroughPageTransitionsBuilder(),
-    TargetPlatform.macOS: AppFadeThroughPageTransitionsBuilder(),
-    TargetPlatform.windows: AppFadeThroughPageTransitionsBuilder(),
-    TargetPlatform.linux: AppFadeThroughPageTransitionsBuilder(),
-    TargetPlatform.fuchsia: AppFadeThroughPageTransitionsBuilder(),
+    TargetPlatform.android: AppFluidPageTransitionsBuilder(),
+    TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+    TargetPlatform.macOS: CupertinoPageTransitionsBuilder(),
+    TargetPlatform.windows: AppFluidPageTransitionsBuilder(),
+    TargetPlatform.linux: AppFluidPageTransitionsBuilder(),
+    TargetPlatform.fuchsia: AppFluidPageTransitionsBuilder(),
   },
 );
