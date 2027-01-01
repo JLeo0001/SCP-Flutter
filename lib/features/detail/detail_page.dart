@@ -376,25 +376,31 @@ $customFontFaces
     -webkit-text-stroke: $fwStroke;
     font-synthesis: weight;
     color: $textColor; background: $bgColor;
-    padding: ${PreferenceService.getPagePadding() == 0 ? '10px' : PreferenceService.getPagePadding() == 2 ? '24px' : '16px'}; margin: 0;
+    max-width: 740px;
+    margin: 0 auto;
+    padding: 18px ${PreferenceService.getPagePadding() == 0 ? '12px' : PreferenceService.getPagePadding() == 2 ? '26px' : '20px'} 64px;
     word-wrap: break-word; overflow-wrap: break-word;
     text-align: ${PreferenceService.getTextAlign() == 0 ? 'left' : 'justify'};
     -webkit-font-smoothing: antialiased;
-    letter-spacing: 0.02em;
+    text-rendering: optimizeLegibility;
+    font-kerning: normal;
+    letter-spacing: 0.015em;
   }
-  p { margin: ${(12 * PreferenceService.getParagraphSpacing()).round()}px 0; word-break: break-word; ${PreferenceService.getFirstLineIndent() ? 'text-indent: 2em;' : ''} }
+  p { margin: ${(14 * PreferenceService.getParagraphSpacing()).round()}px 0; word-break: break-word; ${PreferenceService.getFirstLineIndent() ? 'text-indent: 2em;' : ''} }
   p:first-child { margin-top: 0; ${PreferenceService.getFirstLineIndent() ? 'text-indent: 0;' : ''} }
-  strong, b { color: $headingColor; }
+  ul, ol { margin: 12px 0; padding-left: 1.45em; }
+  li { margin: 6px 0; }
+  strong, b { color: $headingColor; font-weight: 600; }
   a {
     color: $linkColor; text-decoration: none;
     border-bottom: 1px solid transparent;
-    transition: border-color 0.2s ease, opacity 0.2s ease;
+    transition: border-color 0.2s ease, opacity 0.18s ease;
   }
-  a:active { opacity: 0.7; }
+  a:active { opacity: 0.65; }
   img {
     max-width: $imgMaxPct%; height: auto;
-    border-radius: 8px; margin: 12px 0;
-    box-shadow: 0 1px 4px rgba(0,0,0,0.08);
+    border-radius: 12px; margin: 14px 0;
+    box-shadow: 0 2px 10px rgba(0,0,0,0.10);
   }
   /* 用户头像:[[user]] 渲染为 span.printuser>a>img,固定 16px 内联小图标,
      不参与图片缩放/居中/阴影;JS 侧另修 avatar.php 双重转义的 size 参数 */
@@ -404,95 +410,197 @@ $customFontFaces
     height: 16px !important;
     max-width: none !important;
     margin: 0 3px !important;
-    border-radius: 2px;
+    border-radius: 4px;
     box-shadow: none;
     vertical-align: -3px;
   }
   $imgCenterCss
   $imgCss
+  /* ── Apple HIG 标题层级：依靠字号、字重与充足留白建立层次，去除多余下划线 ── */
   h1,h2,h3,h4,h5,h6 {
-    margin: 24px 0 10px; color: $headingColor;
-    line-height: 1.35; font-weight: 600;
+    margin: 26px 0 10px; color: $headingColor;
+    line-height: 1.32; font-weight: 700;
+    letter-spacing: -0.01em;
+  }
+  h1 { font-size: ${(1.42 * PreferenceService.getHeadingScale()).toStringAsFixed(2)}em; margin-top: 30px; }
+  h2 { font-size: ${(1.24 * PreferenceService.getHeadingScale()).toStringAsFixed(2)}em; margin-top: 28px; }
+  h3 { font-size: ${(1.12 * PreferenceService.getHeadingScale()).toStringAsFixed(2)}em; font-weight: 600; margin-top: 22px; }
+  h4, h5, h6 { font-size: ${(1.02 * PreferenceService.getHeadingScale()).toStringAsFixed(2)}em; font-weight: 600; margin-top: 18px; }
+  blockquote {
+    padding: 14px 18px; margin: 16px 0;
+    color: $secColor;
+    ${PreferenceService.getBlockquoteStyle() == 0 ? 'border-left: 3px solid $linkColor; background: $blockBg; border-radius: 0 12px 12px 0;' : ''}
+    ${PreferenceService.getBlockquoteStyle() == 1 ? 'border-left: 2px solid $blockBorder; background: transparent; border-radius: 0;' : ''}
+    ${PreferenceService.getBlockquoteStyle() == 2 ? 'border-left: none; background: linear-gradient(135deg, $blockBg, transparent); border-radius: 14px; box-shadow: 0 2px 8px rgba(0,0,0,0.06);' : ''}
+  }
+  blockquote > p:first-child { margin-top: 0; }
+  blockquote > p:last-child { margin-bottom: 0; }
+  /* ── Wikidot 内嵌目录 #toc：升级为 Apple HIG 圆角内嵌卡片 ── */
+  #toc {
+    display: block !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    float: none !important;
+    margin: 12px 0 22px !important;
+    padding: 14px 16px !important;
+    background: $blockBg !important;
+    border: 1px solid $blockBorder !important;
+    border-radius: 14px !important;
+  }
+  #toc #toc-action-bar {
+    display: flex;
+    justify-content: flex-end;
+    margin-bottom: 4px;
+    font-size: 0.8em;
+  }
+  #toc #toc-action-bar a {
+    display: inline-block;
+    padding: 3px 10px;
+    border-radius: 999px;
+    background: rgba(128,128,128,0.12);
+    color: $secColor !important;
+    font-weight: 500;
+  }
+  #toc .title {
+    font-size: 0.95em;
+    font-weight: 700;
+    color: $headingColor;
+    padding-bottom: 8px;
+    margin-bottom: 8px;
+    border-bottom: 1px solid $blockBorder;
     letter-spacing: 0.01em;
   }
-  h1 { font-size: ${(1.35 * PreferenceService.getHeadingScale()).toStringAsFixed(2)}em; }
-  h2 { font-size: ${(1.2 * PreferenceService.getHeadingScale()).toStringAsFixed(2)}em; border-bottom: 1px solid $blockBorder; padding-bottom: 6px; }
-  h3 { font-size: ${(1.1 * PreferenceService.getHeadingScale()).toStringAsFixed(2)}em; }
-  h4, h5, h6 { font-size: ${(1.0 * PreferenceService.getHeadingScale()).toStringAsFixed(2)}em; }
-  blockquote {
-    padding: 10px 16px; margin: 12px 0;
-    color: $secColor;
-    ${PreferenceService.getBlockquoteStyle() == 0 ? 'border-left: 3px solid $linkColor; background: $blockBg; border-radius: 0 6px 6px 0;' : ''}
-    ${PreferenceService.getBlockquoteStyle() == 1 ? 'border-left: 2px solid $blockBorder; background: transparent; border-radius: 0;' : ''}
-    ${PreferenceService.getBlockquoteStyle() == 2 ? 'border-left: none; background: linear-gradient(135deg, $blockBg, transparent); border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,0.05);' : ''}
+  #toc #toc-list {
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+  #toc #toc-list > div {
+    margin-top: 2px;
+    margin-bottom: 2px;
+    line-height: 1.45;
+  }
+  #toc #toc-list a {
+    display: inline-block;
+    padding: 4px 6px;
+    border-radius: 8px;
+    font-size: 0.92em;
   }
   /* ── 防超宽:行内固定宽度元素一律压回可视宽度,页面永不横向溢出 ── */
   html, body { overflow-x: hidden; }
   [style*="width"] { max-width: 100% !important; }
-  iframe, embed, object, video { max-width: 100%; }
+  iframe, embed, object, video { max-width: 100%; border-radius: 10px; }
   ._tablewrap {
     overflow-x: auto;
-    margin: 12px 0;
-    border-radius: 6px;
+    margin: 16px 0;
+    border-radius: 12px;
     border: 1px solid $blockBorder;
+    -webkit-overflow-scrolling: touch;
   }
   /* width:100% 且不设 min-width:窄表正好铺满,宽表由内容自然撑宽后由包裹层横滚 */
-  ._tablewrap table { width: 100%; border-collapse: collapse; margin: 0; }
+  ._tablewrap table { width: 100%; border-collapse: collapse; margin: 0; font-size: 0.93em; }
   td, th {
-    border: 1px solid $blockBorder; padding: 8px 12px;
+    border-bottom: 1px solid $blockBorder;
+    border-right: 1px solid $blockBorder;
+    padding: 10px 14px;
     text-align: left; vertical-align: top;
   }
+  tr:last-child td { border-bottom: none; }
+  td:last-child, th:last-child { border-right: none; }
   th { background: $blockBg; font-weight: 600; color: $headingColor; }
+  tbody tr:nth-child(even) { background: rgba(128,128,128,0.035); }
   pre {
-    background: $blockBg; padding: 14px;
-    overflow-x: auto; border-radius: 6px;
+    background: $blockBg; padding: 14px 16px;
+    overflow-x: auto; border-radius: 12px;
+    margin: 16px 0;
     font-size: ${(0.88 * PreferenceService.getCodeFontScale()).toStringAsFixed(2)}em;
-    line-height: 1.5;
+    line-height: 1.55;
     border: 1px solid $blockBorder;
     position: relative;
   }
   code {
     background: $inlineCodeBg;
-    padding: 2px 6px; border-radius: 4px;
+    padding: 2px 6px; border-radius: 6px;
     font-size: ${(0.9 * PreferenceService.getCodeFontScale()).toStringAsFixed(2)}em;
     font-family: "JetBrains Mono","Cascadia Code","SF Mono",monospace;
   }
   pre code { background: none; padding: 0; border-radius: 0; }
-  hr { border: none; height: 1px; background: $blockBorder; margin: 24px 0; }
+  hr {
+    border: none; height: 1px;
+    background: linear-gradient(90deg, transparent, $blockBorder 14%, $blockBorder 86%, transparent);
+    margin: 26px 0;
+  }
+  /* ── Apple HIG 折叠披露卡片（44pt 触控高度）── */
   .collapsible-block {
-    margin: 10px 0; border: 1px solid $blockBorder;
-    border-radius: 8px; overflow: hidden;
+    margin: 14px 0; border: 1px solid $blockBorder;
+    border-radius: 14px; overflow: hidden;
+    background: $blockBg;
   }
-  .collapsible-block-folded { padding: 10px 14px; background: $blockBg; cursor: pointer; font-weight: 500; }
-  .collapsible-block-unfolded { padding: 14px; display: none; }
-  .collapsible-block-content { padding: 4px 0; }
-  .collapsible-block-link { color: $linkColor; text-decoration: none; font-size: 0.9em; }
-  .scp-image-block { float: right; margin: 0 0 12px 20px; max-width: ${scpImgMax}px; }
-  .scp-image-caption {
-    display: block; font-size: 0.85em; color: $secColor;
-    text-align: center; padding: 6px 0;
+  .collapsible-block-folded,
+  .collapsible-block-unfolded-link {
+    min-height: 44px;
+    display: flex; align-items: center;
+    padding: 10px 16px;
+    cursor: pointer; font-weight: 600;
   }
-  .scp-image-block img { max-width: 100%; }
-  .page-tags { padding: 10px 0; margin-top: 20px; border-top: 1px solid $blockBorder; font-size: 0.85em; }
-  .page-tags a { color: $linkColor; margin-right: 8px; }
-  .heading {
-    font-size: 1.15em; font-weight: 600;
-    margin: 20px 0 10px; padding-bottom: 6px;
+  .collapsible-block-unfolded-link {
     border-bottom: 1px solid $blockBorder;
+    background: rgba(128,128,128,0.04);
+  }
+  .collapsible-block-unfolded { padding: 0; display: none; }
+  .collapsible-block-content { padding: 14px 16px; }
+  .collapsible-block-content > p:first-child { margin-top: 0; }
+  .collapsible-block-content > p:last-child { margin-bottom: 0; }
+  .collapsible-block-link {
+    color: $linkColor; text-decoration: none;
+    font-size: 0.92em; display: inline-flex; align-items: center; gap: 6px;
+  }
+  .scp-image-block {
+    float: right; margin: 4px 0 16px 20px; max-width: ${scpImgMax}px;
+    border-radius: 14px; overflow: hidden;
+    border: 1px solid $blockBorder; background: $blockBg;
+  }
+  .scp-image-block img { max-width: 100%; margin: 0; border-radius: 0; box-shadow: none; display: block; }
+  .scp-image-caption {
+    display: block; font-size: 0.83em; line-height: 1.5; color: $secColor;
+    text-align: center; padding: 8px 12px;
+  }
+  @media (max-width: 520px) {
+    .scp-image-block {
+      float: none !important;
+      width: 100% !important;
+      max-width: 100% !important;
+      margin: 16px auto !important;
+    }
+    .scp-image-block img { width: 100%; }
+  }
+  .page-tags { padding: 14px 0; margin-top: 24px; border-top: 1px solid $blockBorder; font-size: 0.85em; }
+  .page-tags a {
+    display: inline-block; padding: 3px 10px; margin: 3px 6px 3px 0;
+    border-radius: 999px; background: $blockBg; border: 1px solid $blockBorder;
+    color: $linkColor;
+  }
+  .heading {
+    font-size: 1.15em; font-weight: 700;
+    margin: 24px 0 10px; color: $headingColor;
   }
   .licensebox {
-    margin: 16px 0; padding: 10px 14px;
+    margin: 18px 0; padding: 12px 16px;
     border: 1px solid $blockBorder; background: $blockBg;
-    font-size: 0.88em; color: $secColor; border-radius: 6px;
+    font-size: 0.86em; color: $secColor; border-radius: 14px;
   }
-  .content-separator { display: block; height: 1px; background: $blockBorder; margin: 20px 0; }
+  .content-separator {
+    display: block; height: 1px;
+    background: linear-gradient(90deg, transparent, $blockBorder 14%, $blockBorder 86%, transparent);
+    margin: 24px 0;
+  }
   .footer-wikiwalk-nav {
-    text-align: center; padding: 14px; margin-top: 20px;
-    border-top: 2px solid $blockBorder; font-size: 0.85em;
+    text-align: center; padding: 14px 16px; margin-top: 24px;
+    background: $blockBg; border: 1px solid $blockBorder;
+    border-radius: 14px; font-size: 0.86em;
   }
-  .scpnet-interwiki-wrapper { padding: 10px; margin: 10px 0; background: $blockBg; border-radius: 6px; font-size: 0.9em; }
-  .list-pages-box { margin: 10px 0; }
-  .list-pages-item { padding: 8px 0; border-bottom: 1px solid $blockBorder; }
+  .scpnet-interwiki-wrapper { padding: 12px 14px; margin: 14px 0; background: $blockBg; border-radius: 14px; font-size: 0.9em; }
+  .list-pages-box { margin: 12px 0; }
+  .list-pages-item { padding: 10px 0; border-bottom: 1px solid $blockBorder; }
   sup { font-size: 0.72em; vertical-align: super; color: $linkColor; }
   sub { font-size: 0.72em; vertical-align: sub; }
   /* ═══ Wikidot class compatibility ═══ */
@@ -504,16 +612,38 @@ $customFontFaces
     color: $textColor !important;
     background-color: $blockBg !important;
   }
-  .yui-navset .yui-content { background: transparent !important; }
-  .yui-nav .selected a, .yui-nav a { color: $linkColor !important; }
+  .yui-navset {
+    border-radius: 14px !important;
+    border: 1px solid $blockBorder !important;
+    overflow: hidden;
+    margin: 16px 0 !important;
+  }
+  .yui-navset .yui-nav {
+    display: flex; flex-wrap: wrap; gap: 6px;
+    list-style: none !important;
+    margin: 0 !important; padding: 8px 10px !important;
+    border-bottom: 1px solid $blockBorder !important;
+  }
+  .yui-navset .yui-nav li { margin: 0 !important; }
+  .yui-navset .yui-nav li a {
+    display: inline-block; padding: 6px 12px;
+    border-radius: 999px; font-size: 0.88em; font-weight: 500;
+    color: $secColor !important;
+  }
+  .yui-navset .yui-nav li.selected a {
+    background: rgba(128,128,128,0.18);
+    color: $linkColor !important; font-weight: 600;
+  }
+  .yui-navset .yui-content { background: transparent !important; padding: 14px 16px !important; }
 
-  /* rating widget — 只读展示，不隐藏 */
+  /* rating widget — Apple HIG 胶囊样式，只读展示不隐藏 */
   .page-rate-widget-box {
-    display: inline-flex; align-items: center; gap: 2px;
-    margin: 8px 0; padding: 4px 8px;
-    background: $blockBg; border-radius: 6px;
+    display: inline-flex; align-items: center; gap: 6px;
+    margin: 10px 0; padding: 5px 12px;
+    background: $blockBg; border-radius: 999px;
     border: 1px solid $blockBorder;
     font-size: 13px;
+    font-variant-numeric: tabular-nums;
   }
   .rate-box-with-text .rate-box-text { color: $secColor; }
   .page-rate-widget-box .cancel { display: none; }
@@ -521,8 +651,8 @@ $customFontFaces
 
   /* page info footer */
   #page-info, .page-info {
-    margin: 16px 0; padding: 8px 12px;
-    background: $blockBg; border-radius: 6px;
+    margin: 18px 0; padding: 10px 14px;
+    background: $blockBg; border-radius: 12px;
     font-size: 12px; color: $secColor;
     border: 1px solid $blockBorder;
   }
@@ -537,49 +667,45 @@ $customFontFaces
   .wait-block, .ajax-loader, .loading-indicator { display: none !important; }
 
   /* foldable blocks */
-  .foldable-block { margin: 10px 0; border: 1px solid $blockBorder; border-radius: 8px; overflow: hidden; }
-  .foldable-block-folded { padding: 10px 14px; background: $blockBg; cursor: pointer; font-weight: 500; }
-  .foldable-block-unfolded { padding: 14px; display: none; }
+  .foldable-block { margin: 14px 0; border: 1px solid $blockBorder; border-radius: 14px; overflow: hidden; background: $blockBg; }
+  .foldable-block-folded { min-height: 44px; display: flex; align-items: center; padding: 10px 16px; cursor: pointer; font-weight: 600; }
+  .foldable-block-unfolded { padding: 14px 16px; display: none; }
 
   /* featured content */
   .featured, .featured-box {
-    margin: 12px 0; padding: 12px 16px;
-    background: $blockBg; border-radius: 6px;
+    margin: 16px 0; padding: 14px 18px;
+    background: $blockBg; border-radius: 14px;
     border-left: 3px solid $linkColor;
   }
 
   /* hover / action panels */
   .hover-box, .action-box {
-    margin: 10px 0; padding: 10px 14px;
-    background: $blockBg; border-radius: 6px;
+    margin: 14px 0; padding: 12px 16px;
+    background: $blockBg; border-radius: 14px;
     border: 1px solid $blockBorder;
   }
 
   /* inline rating spans */
-  span.rating { color: $linkColor; font-weight: 500; }
+  span.rating { color: $linkColor; font-weight: 600; }
 
   /* citation / bibliography */
   .cite, .citation {
-    margin: 8px 0; padding: 6px 10px;
+    margin: 10px 0; padding: 8px 12px;
     font-size: 0.88em; color: $secColor;
     border-left: 2px solid $blockBorder;
   }
 
   /* level / header anchors */
-  a[name], a[id] { scroll-margin-top: 8px; }
-
-  /* list pages alternative */
-  .list-pages-box { margin: 10px 0; }
-  .list-pages-item { padding: 8px 0; border-bottom: 1px solid $blockBorder; }
+  a[name], a[id] { scroll-margin-top: 14px; }
 
   /* image container */
-  .image-container { max-width: 100%; margin: 10px 0; }
-  .image-container img { border-radius: 8px; }
+  .image-container { max-width: 100%; margin: 14px 0; }
+  .image-container img { border-radius: 12px; }
 
   /* blockquote variants */
   .blockquote, .blockquote-style {
-    margin: 10px 0; padding: 10px 16px;
-    background: $blockBg; border-radius: 6px;
+    margin: 16px 0; padding: 14px 18px;
+    background: $blockBg; border-radius: 12px;
     border-left: 3px solid $linkColor;
     color: $secColor;
   }
@@ -1597,21 +1723,26 @@ $content
                                 onAction: _handleSelectionAction,
                               ),
                       ),
-                      if (_readingPct >= 0)
+                      if (_readingPct > 0)
                         Positioned(
-                          top: fullScreen ? MediaQuery.of(context).padding.top + 8 : 8,
-                          left: 12,
+                          bottom: MediaQuery.of(context).padding.bottom + 14,
+                          right: 16,
                           child: IgnorePointer(
                             child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                               decoration: BoxDecoration(
-                                color: Colors.black38,
-                                borderRadius: BorderRadius.circular(10),
+                                color: (pal.isDarkTheme ? Colors.white : Colors.black)
+                                    .withValues(alpha: pal.isDarkTheme ? 0.14 : 0.48),
+                                borderRadius: BorderRadius.circular(999),
                               ),
                               child: Text(
                                 '$_readingPct%',
                                 style: const TextStyle(
-                                    fontSize: 11, color: Colors.white, fontWeight: FontWeight.w500),
+                                  fontSize: 11,
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w600,
+                                  fontFeatures: [FontFeature.tabularFigures()],
+                                ),
                               ),
                             ),
                           ),
