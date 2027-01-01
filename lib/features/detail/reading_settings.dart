@@ -6,7 +6,6 @@ import '../../core/utils/permissions.dart';
 import '../../core/theme/liquid_glass.dart';
 
 /// 阅读设置变更类型
-/// 阅读设置变更类型
 enum SettingChange {
   visual,   // 所有视觉变更 → 需要重载WebView
   toggle,   // 自动滚动/常亮/全屏 → 直接应用
@@ -42,6 +41,14 @@ class BlockquoteStyle {
   static const int modern = 2;
   static const labels = ['强调', '柔和', '现代'];
   static const icons = [Icons.format_quote_outlined, Icons.format_quote, Icons.auto_awesome];
+}
+
+class _ReadingSection {
+  static const int theme = 0;
+  static const int text = 1;
+  static const int layout = 2;
+  static const int image = 3;
+  static const int funcs = 4;
 }
 
 /// 阅读设置面板 — 底部弹出增强版
@@ -121,7 +128,7 @@ class _ReadingSettingsPanelState extends State<ReadingSettingsPanel> {
   Future<void> _scanFonts() async {
     // 先申请权限
     final hasPermission = await requestStoragePermission();
-    
+
     final dirs = <String>[];
     if (hasPermission) {
       dirs.addAll(['/sdcard/Fonts', '/storage/emulated/0/Fonts']);
@@ -217,18 +224,18 @@ class _ReadingSettingsPanelState extends State<ReadingSettingsPanel> {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     return Container(
-      constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.82),
+      constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.85),
       decoration: BoxDecoration(
         color: cs.surface,
         borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
       ),
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
+        padding: EdgeInsets.fromLTRB(20, 10, 20, MediaQuery.of(context).padding.bottom + 28),
         children: [
           // ── 拖拽条 ──
           Center(child: Container(width: 40, height: 4,
               decoration: BoxDecoration(color: cs.onSurface.withValues(alpha: 0.2), borderRadius: BorderRadius.circular(2)))),
-          const SizedBox(height: 16),
+          const SizedBox(height: 12),
           Row(children: [
             Text('阅读设置', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: cs.onSurface)),
             const Spacer(),
@@ -242,238 +249,271 @@ class _ReadingSettingsPanelState extends State<ReadingSettingsPanel> {
               ),
             ),
           ]),
-          const SizedBox(height: 12),
+          const SizedBox(height: 4),
 
-          // ═══ 阅读主题 ═══
-          _sectionTitle('阅读主题', cs),
-          Wrap(spacing: 8, runSpacing: 8, children: List.generate(ReadingTheme.labels.length, (i) {
-            final active = _readingTheme == i;
-            return AppGlassChoiceChip(
-              avatar: Icon(ReadingTheme.icons[i], size: 16, color: active ? cs.onPrimaryContainer : null),
-              label: Text(ReadingTheme.labels[i], style: const TextStyle(fontSize: 12)),
-              selected: active,
-              selectedColor: cs.primaryContainer,
-              onSelected: (_) => setState(() { _readingTheme = i; _saveVisual(); }),
-            );
-          })),
-          const SizedBox(height: 8), const Divider(height: 16),
+          // ═══ ① 阅读主题 ═══
+          _section(_ReadingSection.theme, cs, [
+            _chipWrap([
+              for (int i = 0; i < ReadingTheme.labels.length; i++)
+                AppGlassChoiceChip(
+                  avatar: Icon(ReadingTheme.icons[i], size: 16, color: _readingTheme == i ? cs.onPrimaryContainer : null),
+                  label: Text(ReadingTheme.labels[i], style: const TextStyle(fontSize: 12)),
+                  selected: _readingTheme == i,
+                  selectedColor: cs.primaryContainer,
+                  onSelected: (_) => setState(() { _readingTheme = i; _saveVisual(); }),
+                ),
+            ]),
+          ]),
 
-          // ═══ 字号 ═══
-          _sectionTitle('字号', cs),
-          Row(children: [
-            AppGlassIconButton(onPressed: () => setState(() { _textSize = (_textSize - 2).clamp(12, 32); _saveVisual(); }), icon: const Icon(Icons.text_decrease)),
-            Expanded(child: AppGlassSlider(
+          // ═══ ② 文字 ═══
+          _section(_ReadingSection.text, cs, [
+            // 字号
+            _sliderRow(
+              label: '字号', cs: cs,
               value: _textSize, min: 12, max: 32, divisions: 10,
-              label: '${_textSize.toInt()}px',
+              format: (v) => '${v.toInt()}px',
               onChanged: (v) => setState(() => _textSize = v),
               onChangeEnd: (_) => _saveVisual(),
-            )),
-            AppGlassIconButton(onPressed: () => setState(() { _textSize = (_textSize + 2).clamp(12, 32); _saveVisual(); }), icon: const Icon(Icons.text_increase)),
-            SizedBox(width: 40, child: Text('${_textSize.toInt()}px', style: TextStyle(fontSize: 13, color: cs.onSurface))),
-          ]),
-          Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: _presetSizes.map((s) {
-            final active = _textSize.toInt() == s;
-            return SizedBox(width: 52, height: 30, child: OutlinedButton(
-              onPressed: () => setState(() { _textSize = s.toDouble(); _saveVisual(); }),
-              style: OutlinedButton.styleFrom(
-                padding: EdgeInsets.zero, backgroundColor: active ? cs.primaryContainer : null,
-                side: BorderSide(color: active ? cs.primary : cs.outlineVariant),
-              ), child: Text('$s', style: TextStyle(fontSize: 12, fontWeight: active ? FontWeight.w600 : null)),
-            ));
-          }).toList()),
-          const SizedBox(height: 4),
-
-          // ═══ 字重 ═══
-          _sectionTitle('字重', cs),
-          Wrap(spacing: 6, children: List.generate(FontWeightOption.labels.length, (i) {
-            final active = _fontWeight == i;
-            return AppGlassChoiceChip(
-              label: Text(FontWeightOption.labels[i], style: const TextStyle(fontSize: 12)),
-              selected: active,
-              selectedColor: cs.primaryContainer,
-              onSelected: (_) => setState(() { _fontWeight = i; _saveVisual(); }),
-            );
-          })),
-
-          // ═══ 字体 + 行高 ═══
-          _sectionTitle('字体', cs),
-          Wrap(spacing: 8, children: [
-            AppGlassChoiceChip(
-              label: Text('系统', style: const TextStyle(fontSize: 13)),
-              selected: _fontFamily == 0,
-              onSelected: (_) => setState(() { _fontFamily = 0; _saveVisual(); }),
             ),
-            AppGlassActionChip(
-              avatar: const Icon(Icons.folder_open, size: 16),
-              label: Text('扫描', style: TextStyle(fontSize: 12, color: cs.primary)),
-              onPressed: _scanFonts,
-            ),
-          ]),
-          // 自定义字体列表（可折叠）
-          if (_customFontNames.length > 6)
-            _buildCollapsibleFonts(cs)
-          else
-            ...List.generate(_customFontNames.length, (i) => _fontChip(i, cs)),
-          _sectionTitle('行高', cs),
-          Row(children: [
-            Expanded(child: AppGlassSlider(
+            const SizedBox(height: 6),
+            // 预设字号
+            Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: _presetSizes.map((s) {
+              final active = _textSize.toInt() == s;
+              return SizedBox(width: 52, height: 30, child: OutlinedButton(
+                onPressed: () => setState(() { _textSize = s.toDouble(); _saveVisual(); }),
+                style: OutlinedButton.styleFrom(
+                  padding: EdgeInsets.zero, backgroundColor: active ? cs.primaryContainer : null,
+                  side: BorderSide(color: active ? cs.primary : cs.outlineVariant),
+                ), child: Text('$s', style: TextStyle(fontSize: 12, fontWeight: active ? FontWeight.w600 : null)),
+              ));
+            }).toList()),
+            const SizedBox(height: 10),
+            // 字重
+            _chipWrap([
+              for (int i = 0; i < FontWeightOption.labels.length; i++)
+                AppGlassChoiceChip(
+                  label: Text(FontWeightOption.labels[i], style: const TextStyle(fontSize: 12)),
+                  selected: _fontWeight == i,
+                  selectedColor: cs.primaryContainer,
+                  onSelected: (_) => setState(() { _fontWeight = i; _saveVisual(); }),
+                ),
+            ]),
+            const SizedBox(height: 10),
+            // 字体
+            _chipWrap([
+              AppGlassChoiceChip(
+                label: Text('系统', style: const TextStyle(fontSize: 13)),
+                selected: _fontFamily == 0,
+                onSelected: (_) => setState(() { _fontFamily = 0; _saveVisual(); }),
+              ),
+              AppGlassActionChip(
+                avatar: const Icon(Icons.folder_open, size: 16),
+                label: Text('扫描', style: TextStyle(fontSize: 12, color: cs.primary)),
+                onPressed: _scanFonts,
+              ),
+            ]),
+            // 自定义字体列表（可折叠）
+            if (_customFontNames.length > 6)
+              _buildCollapsibleFonts(cs)
+            else ...[
+              const SizedBox(height: 4),
+              _chipWrap([for (int i = 0; i < _customFontNames.length; i++) _fontChip(i, cs)]),
+            ],
+            const SizedBox(height: 10),
+            // 行高
+            _sliderRow(
+              label: '行高', cs: cs,
               value: _lineHeight, min: 1.2, max: 2.6, divisions: 14,
-              label: _lineHeight.toStringAsFixed(1),
+              format: (v) => v.toStringAsFixed(1),
               onChanged: (v) => setState(() => _lineHeight = v),
               onChangeEnd: (_) => _saveVisual(),
-            )),
-            SizedBox(width: 40, child: Text(_lineHeight.toStringAsFixed(1), style: TextStyle(fontSize: 13, color: cs.onSurface))),
-          ]),
-
-          // ═══ 标题倍率 ═══
-          _sectionTitle('标题大小', cs),
-          Row(children: [
-            const Text('×', style: TextStyle(fontSize: 13)),
-            const SizedBox(width: 8),
-            Expanded(child: AppGlassSlider(
+            ),
+            const SizedBox(height: 4),
+            // 标题大小
+            _sliderRow(
+              label: '标题大小', cs: cs,
               value: _headingScale, min: 0.8, max: 1.6, divisions: 8,
-              label: _headingScale.toStringAsFixed(1)+'x',
+              format: (v) => '${v.toStringAsFixed(1)}x',
               onChanged: (v) => setState(() => _headingScale = v),
               onChangeEnd: (_) => _saveVisual(),
-            )),
-            SizedBox(width: 36, child: Text('${_headingScale.toStringAsFixed(1)}x', style: TextStyle(fontSize: 12, color: cs.onSurface))),
-          ]),
-
-          // ═══ 代码字号 ═══
-          _sectionTitle('代码字号', cs),
-          Row(children: [
-            Expanded(child: AppGlassSlider(
+            ),
+            const SizedBox(height: 4),
+            // 代码字号
+            _sliderRow(
+              label: '代码字号', cs: cs,
               value: _codeFontScale, min: 0.7, max: 1.3, divisions: 12,
-              label: _codeFontScale.toStringAsFixed(1)+'x',
+              format: (v) => '${v.toStringAsFixed(1)}x',
               onChanged: (v) => setState(() => _codeFontScale = v),
               onChangeEnd: (_) => _saveVisual(),
-            )),
-            SizedBox(width: 36, child: Text('${_codeFontScale.toStringAsFixed(1)}x', style: TextStyle(fontSize: 12, color: cs.onSurface))),
+            ),
           ]),
 
-          const Divider(height: 16),
-
-          // ═══ 布局 ═══
-          _sectionTitle('布局', cs),
-
-          // 对齐
-          Row(children: [
-            Text('对齐', style: TextStyle(fontSize: 13, color: cs.onSurface)),
-            const SizedBox(width: 12),
-            Expanded(child: SegmentedButton<int>(
-              segments: const [
-                ButtonSegment(value: 0, label: Text('左对齐', style: TextStyle(fontSize: 12)), icon: Icon(Icons.format_align_left, size: 16)),
-                ButtonSegment(value: 1, label: Text('两端', style: TextStyle(fontSize: 12)), icon: Icon(Icons.format_align_justify, size: 16)),
-              ], selected: {_textAlign},
-              onSelectionChanged: (v) => setState(() { _textAlign = v.first; _saveVisual(); }),
-            )),
-          ]),
-          const SizedBox(height: 8),
-
-          // 段落间距
-          Row(children: [
-            Text('段距', style: TextStyle(fontSize: 13, color: cs.onSurface)),
-            const SizedBox(width: 12),
-            Expanded(child: AppGlassSlider(
+          // ═══ ③ 布局 ═══
+          _section(_ReadingSection.layout, cs, [
+            // 对齐
+            _segmentedRow('对齐', cs, [
+              const ButtonSegment(value: 0, label: Text('左对齐', style: TextStyle(fontSize: 12)), icon: Icon(Icons.format_align_left, size: 16)),
+              const ButtonSegment(value: 1, label: Text('两端', style: TextStyle(fontSize: 12)), icon: Icon(Icons.format_align_justify, size: 16)),
+            ], _textAlign, (v) => setState(() { _textAlign = v; _saveVisual(); })),
+            const SizedBox(height: 8),
+            // 段落间距
+            _sliderRow(
+              label: '段距', cs: cs,
               value: _paraSpacing, min: 0.5, max: 2.5, divisions: 8,
-              label: _paraSpacing.toStringAsFixed(1)+'x',
+              format: (v) => '${v.toStringAsFixed(1)}x',
               onChanged: (v) => setState(() => _paraSpacing = v),
               onChangeEnd: (_) => _saveVisual(),
-            )),
-            SizedBox(width: 32, child: Text('${_paraSpacing.toStringAsFixed(1)}x', style: TextStyle(fontSize: 12, color: cs.onSurface))),
+            ),
+            const SizedBox(height: 8),
+            // 页面边距
+            _segmentedRow('边距', cs, [
+              const ButtonSegment(value: 0, label: Text('窄', style: TextStyle(fontSize: 12)), icon: Icon(Icons.arrow_left, size: 16)),
+              const ButtonSegment(value: 1, label: Text('普通', style: TextStyle(fontSize: 12))),
+              const ButtonSegment(value: 2, label: Text('宽', style: TextStyle(fontSize: 12)), icon: Icon(Icons.arrow_right, size: 16)),
+            ], _pagePadding, (v) => setState(() { _pagePadding = v; _saveVisual(); })),
+            const SizedBox(height: 8),
+            // 首行缩进
+            _switchRow('首行缩进', '中文阅读习惯，每段首行空两格', _firstLineIndent, cs,
+              (v) => setState(() { _firstLineIndent = v; _saveVisual(); })),
+            const SizedBox(height: 8),
+            // 引用块样式
+            _chipWrap([
+              for (int i = 0; i < BlockquoteStyle.labels.length; i++)
+                AppGlassChoiceChip(
+                  avatar: Icon(BlockquoteStyle.icons[i], size: 16),
+                  label: Text(BlockquoteStyle.labels[i], style: const TextStyle(fontSize: 12)),
+                  selected: _blockquoteStyle == i,
+                  selectedColor: cs.primaryContainer,
+                  onSelected: (_) => setState(() { _blockquoteStyle = i; _saveVisual(); }),
+                ),
+            ]),
           ]),
 
-          // 页面边距
-          Row(children: [
-            Text('边距', style: TextStyle(fontSize: 13, color: cs.onSurface)),
-            const SizedBox(width: 12),
-            Expanded(child: SegmentedButton<int>(
-              segments: const [
-                ButtonSegment(value: 0, label: Text('窄', style: TextStyle(fontSize: 12)), icon: Icon(Icons.arrow_left, size: 16)),
-                ButtonSegment(value: 1, label: Text('普通', style: TextStyle(fontSize: 12))),
-                ButtonSegment(value: 2, label: Text('宽', style: TextStyle(fontSize: 12)), icon: Icon(Icons.arrow_right, size: 16)),
-              ], selected: {_pagePadding},
-              onSelectionChanged: (v) => setState(() { _pagePadding = v.first; _saveVisual(); }),
-            )),
-          ]),
-          const SizedBox(height: 4),
-
-          // 首行缩进
-          SwitchListTile(dense: true, contentPadding: EdgeInsets.zero,
-            title: const Text('首行缩进', style: TextStyle(fontSize: 14)),
-            subtitle: Text('中文阅读习惯，每段首行空两格', style: TextStyle(fontSize: 11, color: cs.onSurface.withValues(alpha: 0.5))),
-            value: _firstLineIndent,
-            onChanged: (v) => setState(() { _firstLineIndent = v; _saveVisual(); }),
-          ),
-
-          // ═══ 引用块样式 ═══
-          _sectionTitle('引用块样式', cs),
-          Wrap(spacing: 8, children: List.generate(BlockquoteStyle.labels.length, (i) {
-            final active = _blockquoteStyle == i;
-            return AppGlassChoiceChip(
-              avatar: Icon(BlockquoteStyle.icons[i], size: 16),
-              label: Text(BlockquoteStyle.labels[i], style: const TextStyle(fontSize: 12)),
-              selected: active,
-              selectedColor: cs.primaryContainer,
-              onSelected: (_) => setState(() { _blockquoteStyle = i; _saveVisual(); }),
-            );
-          })),
-
-          // ═══ 图片宽度 ═══
-          _sectionTitle('图片大小', cs),
-          Wrap(spacing: 8, children: [
-            _chip('全宽', 0, _imageWidth, (v) => setState(() { _imageWidth = v; _saveVisual(); }), cs),
-            _chip('适中', 1, _imageWidth, (v) => setState(() { _imageWidth = v; _saveVisual(); }), cs),
-            _chip('紧凑', 2, _imageWidth, (v) => setState(() { _imageWidth = v; _saveVisual(); }), cs),
+          // ═══ ④ 图片 ═══
+          _section(_ReadingSection.image, cs, [
+            _switchRow('显示图片', '关闭后正文不加载任何图片', _showImages, cs,
+              (v) => setState(() { _showImages = v; _saveVisual(); })),
+            const SizedBox(height: 4),
+            _chipWrap([
+              _chip('全宽', 0, _imageWidth, (v) => setState(() { _imageWidth = v; _saveVisual(); }), cs),
+              _chip('适中', 1, _imageWidth, (v) => setState(() { _imageWidth = v; _saveVisual(); }), cs),
+              _chip('紧凑', 2, _imageWidth, (v) => setState(() { _imageWidth = v; _saveVisual(); }), cs),
+            ]),
           ]),
 
-          const Divider(height: 16),
-
-          // ═══ 功能 ═══
-          _sectionTitle('功能', cs),
-
-          SwitchListTile(dense: true, contentPadding: EdgeInsets.zero,
-            title: const Text('显示图片', style: TextStyle(fontSize: 14)),
-            value: _showImages,
-            onChanged: (v) => setState(() { _showImages = v; _saveVisual(); }),
-          ),
-          SwitchListTile(dense: true, contentPadding: EdgeInsets.zero,
-            title: const Text('阅读标尺', style: TextStyle(fontSize: 14)),
-            subtitle: Text('横向参考线辅助阅读定位', style: TextStyle(fontSize: 11, color: cs.onSurface.withValues(alpha: 0.5))),
-            value: _readingRuler,
-            onChanged: (v) => setState(() { _readingRuler = v; _saveVisual(); }),
-          ),
-          SwitchListTile(dense: true, contentPadding: EdgeInsets.zero,
-            title: const Text('自动滚动', style: TextStyle(fontSize: 14)),
-            subtitle: _autoScroll ? Row(children: [
-              Text('速度', style: TextStyle(fontSize: 12, color: cs.onSurface.withValues(alpha: 0.5))),
-              Expanded(child: AppGlassSlider(
+          // ═══ ⑤ 功能 ═══
+          _section(_ReadingSection.funcs, cs, [
+            // 自动滚动（速度滑块在开启后紧随其下）
+            _switchRow('自动滚动', '开启后自动向下滚动，触摸屏幕即暂停', _autoScroll, cs,
+              (v) => setState(() { _autoScroll = v; _saveToggle(); })),
+            if (_autoScroll) ...[
+              const SizedBox(height: 2),
+              _sliderRow(
+                label: '滚动速度', cs: cs,
                 value: _autoSpeed, min: 0.5, max: 5.0, divisions: 9,
-                onChanged: (v) => setState(() { _autoSpeed = v; _saveToggle(); }),
-              )),
-            ]) : null,
-            value: _autoScroll,
-            onChanged: (v) => setState(() { _autoScroll = v; _saveToggle(); }),
-          ),
-          SwitchListTile(dense: true, contentPadding: EdgeInsets.zero,
-            title: const Text('屏幕常亮', style: TextStyle(fontSize: 14)),
-            value: _keepScreenOn,
-            onChanged: (v) => setState(() { _keepScreenOn = v; _saveToggle(); }),
-          ),
-          SwitchListTile(dense: true, contentPadding: EdgeInsets.zero,
-            title: const Text('全屏阅读', style: TextStyle(fontSize: 14)),
-            value: _fullScreen,
-            onChanged: (v) => setState(() { _fullScreen = v; _saveToggle(); }),
-          ),
-          SwitchListTile(dense: true, contentPadding: EdgeInsets.zero,
-            title: const Text('简繁切换', style: TextStyle(fontSize: 14)),
-            subtitle: Text(_hanzType == 0 ? '简体' : '繁体', style: TextStyle(fontSize: 12, color: cs.onSurface.withValues(alpha: 0.5))),
-            value: _hanzType == 1,
-            onChanged: (v) => setState(() { _hanzType = v ? 1 : 0; _saveVisual(); }),
-          ),
+                format: (v) => '${v.toStringAsFixed(1)}x',
+                onChanged: (v) => setState(() => _autoSpeed = v),
+                onChangeEnd: (_) => _saveToggle(),
+              ),
+            ],
+            const SizedBox(height: 8),
+            _switchRow('阅读标尺', '横向参考线辅助阅读定位', _readingRuler, cs,
+              (v) => setState(() { _readingRuler = v; _saveVisual(); })),
+            const SizedBox(height: 8),
+            _switchRow('屏幕常亮', '阅读时防止屏幕自动休眠', _keepScreenOn, cs,
+              (v) => setState(() { _keepScreenOn = v; _saveToggle(); })),
+            const SizedBox(height: 8),
+            _switchRow('全屏阅读', '隐藏状态栏与导航栏', _fullScreen, cs,
+              (v) => setState(() { _fullScreen = v; _saveToggle(); })),
+            const SizedBox(height: 8),
+            // 简繁切换
+            _segmentedRow('简繁', cs, [
+              const ButtonSegment(value: 0, label: Text('简体', style: TextStyle(fontSize: 12))),
+              const ButtonSegment(value: 1, label: Text('繁体', style: TextStyle(fontSize: 12))),
+            ], _hanzType, (v) => setState(() { _hanzType = v; _saveVisual(); })),
+          ]),
         ],
       ),
     );
+  }
+
+  // ═══ 排版辅助 ═══
+
+  /// 分区：标题（竖条强调）+ 内容行，末尾补一条分隔线
+  Widget _section(int which, ColorScheme cs, List<Widget> children) {
+    const titles = ['阅读主题', '文字', '布局', '图片', '功能'];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SizedBox(height: 8),
+        Row(children: [
+          Container(width: 3, height: 12, decoration: BoxDecoration(color: cs.primary, borderRadius: BorderRadius.circular(1.5))),
+          const SizedBox(width: 6),
+          Text(titles[which], style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: cs.onSurface.withValues(alpha: 0.65))),
+        ]),
+        const SizedBox(height: 8),
+        ...children,
+        const Divider(height: 24),
+      ],
+    );
+  }
+
+  /// 标签 + 滑块 + 当前值的统一行
+  Widget _sliderRow({
+    required String label,
+    required ColorScheme cs,
+    required double value,
+    required double min,
+    required double max,
+    required int divisions,
+    required String Function(double) format,
+    required ValueChanged<double> onChanged,
+    ValueChanged<double>? onChangeEnd,
+  }) {
+    return Row(children: [
+      SizedBox(width: 64, child: Text(label, style: TextStyle(fontSize: 13, color: cs.onSurface))),
+      Expanded(child: AppGlassSlider(
+        value: value.clamp(min, max), min: min, max: max, divisions: divisions,
+        label: format(value),
+        onChanged: onChanged,
+        onChangeEnd: onChangeEnd,
+      )),
+      SizedBox(width: 52, child: Text(format(value), textAlign: TextAlign.end,
+          style: TextStyle(fontSize: 12, color: cs.onSurface.withValues(alpha: 0.7)))),
+    ]);
+  }
+
+  /// 标签 + 分段按钮的统一行
+  Widget _segmentedRow(String label, ColorScheme cs, List<ButtonSegment<int>> segments,
+      int selected, ValueChanged<int> onTap) {
+    return Row(children: [
+      SizedBox(width: 64, child: Text(label, style: TextStyle(fontSize: 13, color: cs.onSurface))),
+      Expanded(child: SegmentedButton<int>(
+        segments: segments,
+        selected: {selected},
+        onSelectionChanged: (v) => onTap(v.first),
+        showSelectedIcon: false,
+      )),
+    ]);
+  }
+
+  /// 标题 + 副标题 + 开关的统一行（走 AppGlassSwitch，玻璃主题生效）
+  Widget _switchRow(String title, String? subtitle, bool value, ColorScheme cs, ValueChanged<bool> onChanged) {
+    return Row(children: [
+      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(title, style: TextStyle(fontSize: 14, color: cs.onSurface)),
+        if (subtitle != null)
+          Padding(padding: const EdgeInsets.only(top: 2), child: Text(subtitle,
+              style: TextStyle(fontSize: 11, color: cs.onSurface.withValues(alpha: 0.5)))),
+      ])),
+      const SizedBox(width: 12),
+      AppGlassSwitch(value: value, onChanged: onChanged),
+    ]);
+  }
+
+  /// chip 组统一外距
+  Widget _chipWrap(List<Widget> chips) {
+    return Wrap(spacing: 8, runSpacing: 8, children: chips);
   }
 
   Widget _chip(String label, int value, int current, ValueChanged<int> onTap, ColorScheme cs) {
@@ -486,41 +526,35 @@ class _ReadingSettingsPanelState extends State<ReadingSettingsPanel> {
     );
   }
 
-  Widget _sectionTitle(String text, ColorScheme cs) {
-    return Padding(
-      padding: const EdgeInsets.only(top: 10, bottom: 6),
-      child: Text(text, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: cs.onSurface.withValues(alpha: 0.6))),
-    );
-  }
-
   /// 单个字体 chip
   Widget _fontChip(int index, ColorScheme cs) {
     final active = _fontFamily == 1 + index;
-    return Padding(
-      padding: const EdgeInsets.only(right: 8, bottom: 4),
-      child: AppGlassChoiceChip(
-        label: Text(_customFontNames[index], style: const TextStyle(fontSize: 13)),
-        selected: active,
-        selectedColor: cs.primaryContainer,
-        onSelected: (_) => setState(() { _fontFamily = 1 + index; _saveVisual(); }),
-      ),
+    return AppGlassChoiceChip(
+      label: Text(_customFontNames[index], style: const TextStyle(fontSize: 13)),
+      selected: active,
+      selectedColor: cs.primaryContainer,
+      onSelected: (_) => setState(() { _fontFamily = 1 + index; _saveVisual(); }),
     );
   }
 
   /// 可折叠的字体列表（超过6个时）
   Widget _buildCollapsibleFonts(ColorScheme cs) {
-    return ExpansionTile(
-      tilePadding: EdgeInsets.zero,
-      title: Text('自定义字体 (${_customFontNames.length}个)',
-          style: TextStyle(fontSize: 13, color: cs.primary)),
-      childrenPadding: const EdgeInsets.only(top: 4),
-      children: [
-        Wrap(
-          spacing: 8,
-          runSpacing: 4,
-          children: List.generate(_customFontNames.length, (i) => _fontChip(i, cs)),
-        ),
-      ],
+    return Theme(
+      data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+      child: ExpansionTile(
+        tilePadding: EdgeInsets.zero,
+        title: Text('自定义字体 (${_customFontNames.length}个)',
+            style: TextStyle(fontSize: 13, color: cs.primary)),
+        childrenPadding: const EdgeInsets.only(top: 4),
+        children: [
+          Align(
+            alignment: Alignment.centerLeft,
+            child: _chipWrap([
+              for (int i = 0; i < _customFontNames.length; i++) _fontChip(i, cs),
+            ]),
+          ),
+        ],
+      ),
     );
   }
 }

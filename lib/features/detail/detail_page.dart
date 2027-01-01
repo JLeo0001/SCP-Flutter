@@ -16,6 +16,7 @@ import '../../core/services/database_helper.dart';
 import '../../core/services/preference_service.dart';
 import '../../core/utils/chinese_converter.dart';
 import '../../core/utils/route_observer.dart';
+import '../../core/utils/system_flags.dart';
 import '../search/search_page.dart';
 import '../user/favorite_list_page.dart';
 import 'reading_settings.dart';
@@ -111,9 +112,8 @@ class _DetailPageState extends State<DetailPage> with WidgetsBindingObserver, Ro
     _stopPositionTimer(saveFinal: true);
     _tocActive.dispose();
     _selection.dispose();
-    if (PreferenceService.getKeepScreenOn()) {
-      WidgetsBinding.instance.renderView.automaticSystemUiAdjustment = true;
-    }
+    // 离开阅读页时清除常亮窗口标志
+    SystemFlags.setKeepScreenOn(false);
     if (PreferenceService.getFullScreen()) {
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     }
@@ -981,9 +981,9 @@ $content
   }
 
   void _applySystemSettings() {
-    if (PreferenceService.getKeepScreenOn()) {
-      WidgetsBinding.instance.renderView.automaticSystemUiAdjustment = false;
-    }
+    // 「屏幕常亮」真正生效：原生 window 加 FLAG_KEEP_SCREEN_ON
+    // （此前只设置了和休眠无关的 automaticSystemUiAdjustment，开关无效）
+    SystemFlags.setKeepScreenOn(PreferenceService.getKeepScreenOn());
     if (PreferenceService.getFullScreen()) {
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
     } else {

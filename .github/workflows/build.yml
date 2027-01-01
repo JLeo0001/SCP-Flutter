@@ -40,6 +40,8 @@ jobs:
     name: 📱 Android APK
     needs: version
     runs-on: ubuntu-latest
+    permissions:
+      contents: write  # 允许创建/更新 Release 并上传 APK 资产
     steps:
       - uses: actions/checkout@v5
 
@@ -121,10 +123,48 @@ jobs:
           rm -f output/SCP-Flutter-universal-temp.apk
           ls -lh output/
 
-      - name: Upload APK artifacts (universal + arm64-v8a + armeabi-v7a)
+      # main/tag/手动触发 → APK 作为 Release 资产直出（不打包为 zip，点击即下载 .apk）
+      # main 分支滚动更新名为 latest 的 Release；tag 触发则发布到对应 v* tag
+      - name: Publish APKs to Release (no zip)
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VER: ${{ needs.version.outputs.tag }}
+        run: |
+          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            TAG="${GITHUB_REF_NAME}"
+            TITLE="SCP-Flutter ${VER}"
+            NOTES="正式版本 ${VER} 的 APK 构建。"
+            PRERELEASE=""
+          else
+            TAG="latest"
+            TITLE="SCP-Flutter ${VER}（最新构建）"
+            NOTES="main 分支自动构建（提交 ${{ github.sha }}）。
+          - \`universal\`: 全架构通用包
+          - \`arm64-v8a\`: 64 位主流设备
+          - \`armeabi-v7a\`: 32 位旧设备"
+            PRERELEASE="--prerelease"
+          fi
+          if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
+              --title "$TITLE" --notes "$NOTES" $PRERELEASE
+          fi
+          # 滚动更新 Release 的标题与说明，使其始终反映最新一次成功构建
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "$TITLE" --notes "$NOTES" || true
+          # 版本号变化后清除残留的旧 APK 资产，保持 Release 只含本次构建
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets \
+            -q '.assets[].name' 2>/dev/null | grep -E '\.apk$' | while read -r a; do
+              gh release delete-asset "$TAG" "$a" --repo "$GITHUB_REPOSITORY" --yes || true
+            done
+          gh release upload "$TAG" output/*.apk --repo "$GITHUB_REPOSITORY" --clobber
+          echo "APKs published to release: $TAG"
+
+      # PR 触发时不出 Release（写入权限受限也无意义），保留 zip 附件用于调试
+      - name: Upload APK artifacts (PR only)
+        if: github.event_name == 'pull_request'
         uses: actions/upload-artifact@v5
         with:
-          name: SCP-Flutter-${{ needs.version.outputs.tag }}
+          name: SCP-Flutter-${{ needs.version.outputs.tag }}-pr
           path: output/*.apk
           compression-level: 0
-          retention-days: 30
+          retention-days: 7

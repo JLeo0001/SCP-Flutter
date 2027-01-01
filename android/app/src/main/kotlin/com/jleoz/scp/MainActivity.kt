@@ -1,6 +1,7 @@
 package com.jleoz.scp
 
 import android.view.ActionMode
+import android.view.WindowManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -16,6 +17,23 @@ class MainActivity : FlutterActivity() {
             .setMethodCallHandler { call, result ->
                 if (call.method == "setSuppress") {
                     suppressSelectionMenu = call.argument<Boolean>("value") ?: false
+                    result.success(null)
+                } else {
+                    result.notImplemented()
+                }
+            }
+        // 阅读设置「屏幕常亮」:由 Dart 侧开关窗口 FLAG_KEEP_SCREEN_ON
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "scp_app/system_flags")
+            .setMethodCallHandler { call, result ->
+                if (call.method == "setKeepScreenOn") {
+                    val on = call.argument<Boolean>("value") ?: false
+                    runOnUiThread {
+                        if (on) {
+                            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                        } else {
+                            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                        }
+                    }
                     result.success(null)
                 } else {
                     result.notImplemented()
