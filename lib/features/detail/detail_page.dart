@@ -13,6 +13,7 @@ import '../ai/ai_chat_page.dart';
 import '../../core/backend/backend_service.dart';
 import '../../core/backend/backend_types.dart';
 import '../../core/services/database_helper.dart';
+import '../../core/services/local_font_server.dart';
 import '../../core/services/preference_service.dart';
 import '../../core/services/wikidot_client.dart';
 import '../../core/utils/chinese_converter.dart';
@@ -263,14 +264,25 @@ class _DetailPageState extends State<DetailPage> with WidgetsBindingObserver, Ro
       fontFamilyCss = '-apple-system,"Noto Sans SC","PingFang SC",sans-serif';
     } else if (ff >= 1 && (ff - 1) < customNames.length && (ff - 1) < customPaths.length) {
       final fontName = customNames[ff - 1];
-      fontFamilyCss = '"$fontName",-apple-system,"Noto Sans SC",sans-serif';
+      final fontPath = customPaths[ff - 1];
+      final safeFontName =
+          fontName.replaceAll('\\', '\\\\').replaceAll('"', '\\"');
+      fontFamilyCss = '"$safeFontName",-apple-system,"Noto Sans SC","PingFang SC",sans-serif';
       try {
-        final file = File(customPaths[ff - 1]);
-        if (await file.exists()) {
-          final bytes = await file.readAsBytes();
-          final b64 = base64Encode(bytes);
-          final ext = customPaths[ff - 1].toLowerCase().endsWith('.otf') ? 'opentype' : 'truetype';
-          customFontFaces = '<style>@font-face{font-family:"$fontName";src:url(data:font/$ext;base64,$b64)format("$ext");}</style>';
+        final ext = fontPath.toLowerCase().endsWith('.otf') ? 'opentype' : 'truetype';
+        final fontUrl = await LocalFontServer.instance.registerFont(fontPath);
+        if (fontUrl != null) {
+          customFontFaces =
+              '<style>@font-face{font-family:"$safeFontName";src:url("$fontUrl") format("$ext");font-display:swap;}</style>';
+        } else {
+          // 回退：仅对小于 1MB 的轻量字体使用 Base64 内联，防止超出 WebView 负载限制导致白屏
+          final file = File(fontPath);
+          if (await file.exists() && await file.length() < 1024 * 1024) {
+            final bytes = await file.readAsBytes();
+            final b64 = base64Encode(bytes);
+            customFontFaces =
+                '<style>@font-face{font-family:"$safeFontName";src:url(data:font/$ext;base64,$b64) format("$ext");font-display:swap;}</style>';
+          }
         }
       } catch (_) {}
     } else {
