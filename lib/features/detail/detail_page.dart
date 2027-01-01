@@ -1483,6 +1483,7 @@ $content
           docTitle: widget.title,
           articleText: text,
           autoRunFeatureId: featureId,
+          isSelection: true,
           bg: pal.bgColor,
           fg: pal.fgColor,
           border: pal.borderColor,
@@ -1521,7 +1522,7 @@ $content
         actions: [
           if (_toc.length >= 2)
             AppGlassIconButton(icon: const Icon(Icons.list_alt, size: 20), tooltip: '目录', onPressed: _showToc),
-          if (AiSettingsStore.available(AiSettingsStore.reload()))
+          if (AiSettingsStore.available(AiSettingsStore.loadSync()))
             AppGlassIconButton(icon: const Icon(Icons.auto_awesome, size: 20), tooltip: 'AI 助手', onPressed: _openAiAssistant),
           AppGlassIconButton(icon: const Icon(Icons.settings, size: 20), tooltip: '阅读设置', onPressed: _showSettings),
           AppGlassMenuButton(

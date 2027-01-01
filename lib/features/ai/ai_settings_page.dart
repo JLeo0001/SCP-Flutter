@@ -95,7 +95,19 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
           if (_s.features.isEmpty)
             _hintCard(
                 context, Icons.tune, '没有可用功能', '添加自定义功能后,会显示为阅读页 AI 助手里的快捷操作。')
-          else
+          else ...[
+            for (final f in _s.features.where((f) => f.id == 'chat'))
+              AppGlassListTile(
+                leading: Icon(_featureIcon(f.id),
+                    color: _s.resolveFeatureProvider(f) != null
+                        ? cs.primary
+                        : cs.outlineVariant),
+                title: Text(f.name),
+                subtitle: Text(_featureSubtitle(f),
+                    maxLines: 1, overflow: TextOverflow.ellipsis),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => _editFeature(f),
+              ),
             for (final f in _s.features.where((f) => f.id != 'chat'))
               AppGlassListTile(
                 leading: Icon(_featureIcon(f.id),
@@ -112,6 +124,7 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
                 onTap: () => _editFeature(f),
                 onLongPress: f.builtin ? null : () => _deleteFeature(f),
               ),
+          ],
           const Divider(),
           _sectionHeader(context, '阅读上下文'),
           AppGlassListTile(
@@ -155,12 +168,17 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
   }
 
   String _featureSubtitle(AiFeatureConfig f) {
-    if (!f.enabled) return '已停用';
+    if (f.id != 'chat' && !f.enabled) return '已停用';
     final p = _s.resolveFeatureProvider(f);
-    if (p == null) return '未绑定供应商';
+    if (p == null) return '未配置可用供应商';
     final model = f.model.trim().isNotEmpty ? f.model.trim() : p.model.trim();
     final tag = f.providerId.isEmpty ? '默认(${p.name})' : p.name;
-    return '$tag · ${model.isEmpty ? "未填模型" : model}';
+    final mode = switch (f.contextMode) {
+      'tool' => '工具读取',
+      'none' => '不带正文',
+      _ => '注入正文',
+    };
+    return '$tag · ${model.isEmpty ? "未填模型" : model} · $mode';
   }
 
   IconData _featureIcon(String id) => switch (id) {
@@ -326,6 +344,7 @@ class _ProviderEditPageState extends State<_ProviderEditPage> {
   late bool _enabled;
   bool _obscureKey = true;
   bool _testing = false;
+  bool _fetchingModels = false;
   String? _testResult; // null=未测,空串=失败
 
   bool get _isNew => widget.existing == null;
@@ -468,6 +487,118 @@ class _ProviderEditPageState extends State<_ProviderEditPage> {
     if (mounted) setState(() => _testing = false);
   }
 
+  Future<void> _fetchModels() async {
+    final base = _base.text.trim();
+    if (base.isEmpty) {
+      _err('请先填写 API 地址');
+      return;
+    }
+    setState(() => _fetchingModels = true);
+    try {
+      final temp = AiProviderConfig(
+        id: widget.existing?.id ?? 'tmp',
+        name: _name.text.trim(),
+        type: _type,
+        baseUrl: base,
+        apiKey: _key.text.trim(),
+        model: _model.text.trim(),
+        customHeaders: _parseHeaders(_headers.text),
+      );
+      final models = await AiService.instance.fetchModels(temp);
+      if (!mounted) return;
+      final picked = await _showModelPicker(models);
+      if (picked != null && mounted) {
+        setState(() => _model.text = picked);
+      }
+    } on AiException catch (e) {
+      if (mounted) _err(e.message);
+    } catch (e) {
+      if (mounted) _err('获取模型列表失败: $e');
+    } finally {
+      if (mounted) setState(() => _fetchingModels = false);
+    }
+  }
+
+  Future<String?> _showModelPicker(List<String> models) {
+    final searchCtrl = TextEditingController();
+    return showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setSheetState) {
+            final q = searchCtrl.text.trim().toLowerCase();
+            final filtered = q.isEmpty
+                ? models
+                : models.where((m) => m.toLowerCase().contains(q)).toList();
+            return DraggableScrollableSheet(
+              initialChildSize: 0.7,
+              minChildSize: 0.4,
+              maxChildSize: 0.92,
+              expand: false,
+              builder: (_, scrollCtrl) => Column(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            '选择模型 (${filtered.length})',
+                            style: Theme.of(ctx).textTheme.titleMedium,
+                          ),
+                        ),
+                        IconButton(
+                          icon: const Icon(Icons.close),
+                          onPressed: () => Navigator.pop(ctx),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                    child: TextField(
+                      controller: searchCtrl,
+                      decoration: const InputDecoration(
+                        isDense: true,
+                        prefixIcon: Icon(Icons.search, size: 20),
+                        hintText: '搜索模型名…',
+                        border: OutlineInputBorder(),
+                      ),
+                      onChanged: (_) => setSheetState(() {}),
+                    ),
+                  ),
+                  Expanded(
+                    child: filtered.isEmpty
+                        ? const Center(child: Text('无匹配模型'))
+                        : ListView.builder(
+                            controller: scrollCtrl,
+                            itemCount: filtered.length,
+                            itemBuilder: (_, i) {
+                              final m = filtered[i];
+                              final selected = m == _model.text.trim();
+                              return ListTile(
+                                dense: true,
+                                title: Text(m),
+                                trailing: selected
+                                    ? Icon(Icons.check,
+                                        color: Theme.of(ctx).colorScheme.primary)
+                                    : null,
+                                onTap: () => Navigator.pop(ctx, m),
+                              );
+                            },
+                          ),
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    ).whenComplete(searchCtrl.dispose);
+  }
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -493,7 +624,8 @@ class _ProviderEditPageState extends State<_ProviderEditPage> {
         padding: const EdgeInsets.all(16),
         children: [
           DropdownButtonFormField<AiProviderType>(
-            value: _type,
+            key: ValueKey(_type),
+            initialValue: _type,
             decoration: const InputDecoration(
               labelText: '接口类型',
               border: OutlineInputBorder(),
@@ -543,9 +675,24 @@ class _ProviderEditPageState extends State<_ProviderEditPage> {
           AppGlassTextField(
             controller: _model,
             decoration: InputDecoration(
-                labelText: '模型',
-                hintText: _type.modelHint,
-                border: const OutlineInputBorder()),
+              labelText: '模型',
+              hintText: _type.modelHint,
+              border: const OutlineInputBorder(),
+              suffixIcon: _fetchingModels
+                  ? const Padding(
+                      padding: EdgeInsets.all(12),
+                      child: SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: AppGlassCircularProgressIndicator(strokeWidth: 2),
+                      ),
+                    )
+                  : AppGlassIconButton(
+                      icon: const Icon(Icons.format_list_bulleted),
+                      tooltip: '获取可用模型列表',
+                      onPressed: _fetchModels,
+                    ),
+            ),
           ),
           const SizedBox(height: 14),
           Row(children: [
@@ -651,8 +798,9 @@ class _FeatureEditPageState extends State<_FeatureEditPage> {
   late final TextEditingController _model;
   late final TextEditingController _system;
   late final TextEditingController _user;
+  late bool _enabled;
   String _providerId = '';
-  String _contextMode = 'inject';
+  String _contextMode = 'tool';
 
   bool get _isChat => _f.id == 'chat';
   bool get _builtin => _f.builtin;
@@ -661,12 +809,15 @@ class _FeatureEditPageState extends State<_FeatureEditPage> {
   void initState() {
     super.initState();
     _f = widget.feature;
+    _enabled = _f.enabled;
     _name = TextEditingController(text: _f.name);
     _model = TextEditingController(text: _f.model);
     _system = TextEditingController(text: _f.systemPrompt);
     _user = TextEditingController(text: _f.userPromptTemplate);
     _providerId = _f.providerId;
-    _contextMode = _f.contextMode;
+    _contextMode = const {'inject', 'tool', 'none'}.contains(_f.contextMode)
+        ? _f.contextMode
+        : 'tool';
   }
 
   @override
@@ -678,13 +829,36 @@ class _FeatureEditPageState extends State<_FeatureEditPage> {
     super.dispose();
   }
 
+  void _resetBuiltinPrompt() {
+    final defaults = AiSettings.defaultFeatures();
+    final idx = defaults.indexWhere((e) => e.id == _f.id);
+    if (idx < 0) return;
+    final d = defaults[idx];
+    setState(() {
+      _system.text = d.systemPrompt;
+      if (!_isChat) _user.text = d.userPromptTemplate;
+      _contextMode = d.contextMode;
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('已恢复默认提示词,点击右上角「保存」生效')),
+    );
+  }
+
   void _save() {
     final f = _f;
-    if (_f.enabled && widget.settings.resolveFeatureProvider(f) == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('当前没有可用的供应商,请先在供应商中配置')));
-      return;
+    if (!_isChat && _enabled) {
+      final selected = widget.settings.providerById(_providerId);
+      final usableSelected = selected != null &&
+          selected.enabled &&
+          selected.baseUrl.trim().isNotEmpty &&
+          selected.model.trim().isNotEmpty;
+      if (!usableSelected && widget.settings.topUsableProvider() == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('当前没有可用的供应商,请先在供应商中配置')));
+        return;
+      }
     }
+    f.enabled = _isChat ? f.enabled : _enabled;
     f.name = _name.text.trim().isEmpty ? f.id : _name.text.trim();
     f.providerId = _providerId;
     f.model = _model.text.trim();
@@ -697,12 +871,29 @@ class _FeatureEditPageState extends State<_FeatureEditPage> {
 
   @override
   Widget build(BuildContext context) {
-    final providers =
+    final enabledProviders =
         widget.settings.providers.where((p) => p.enabled).toList();
+    // 防止已绑定的供应商被停用或删除时 DropdownButton 抛出断言异常
+    final boundDisabled = _providerId.isNotEmpty &&
+            !enabledProviders.any((p) => p.id == _providerId)
+        ? widget.settings.providerById(_providerId)
+        : null;
+    final effectiveProviderId = (_providerId.isEmpty ||
+            enabledProviders.any((p) => p.id == _providerId) ||
+            boundDisabled != null)
+        ? _providerId
+        : '';
+
     return Scaffold(
       appBar: AppGlassAppBar(
         title: Text(_builtin ? '编辑功能 · ${_f.name}' : '自定义功能'),
         actions: [
+          if (_builtin)
+            AppGlassIconButton(
+              icon: const Icon(Icons.restore),
+              tooltip: '恢复默认提示词',
+              onPressed: _resetBuiltinPrompt,
+            ),
           TextButton(
             onPressed: _save,
             style: TextButton.styleFrom(
@@ -715,13 +906,15 @@ class _FeatureEditPageState extends State<_FeatureEditPage> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          AppGlassSwitchTile(
-            title: const Text('启用此功能'),
-            subtitle: const Text('启用后显示在阅读页 AI 助手的快捷操作中'),
-            value: _f.enabled,
-            onChanged: (v) => setState(() => _f.enabled = v),
-          ),
-          const SizedBox(height: 8),
+          if (!_isChat) ...[
+            AppGlassSwitchTile(
+              title: const Text('启用此功能'),
+              subtitle: const Text('启用后显示在阅读页 AI 助手的快捷操作中'),
+              value: _enabled,
+              onChanged: (v) => setState(() => _enabled = v),
+            ),
+            const SizedBox(height: 8),
+          ],
           if (!_builtin)
             Padding(
               padding: const EdgeInsets.only(bottom: 14),
@@ -732,12 +925,18 @@ class _FeatureEditPageState extends State<_FeatureEditPage> {
               ),
             ),
           DropdownButtonFormField<String>(
-            value: _providerId.isEmpty ? '' : _providerId,
+            key: ValueKey('prov_$effectiveProviderId'),
+            initialValue: effectiveProviderId,
             decoration: const InputDecoration(
                 labelText: '绑定供应商', border: OutlineInputBorder()),
             items: [
               const DropdownMenuItem(value: '', child: Text('默认(最上方供应商)')),
-              for (final p in providers)
+              if (boundDisabled != null)
+                DropdownMenuItem(
+                  value: boundDisabled.id,
+                  child: Text('${boundDisabled.name} (已停用)'),
+                ),
+              for (final p in enabledProviders)
                 DropdownMenuItem(
                     value: p.id, child: Text('${p.name} (${p.model.trim()})')),
             ],
@@ -746,20 +945,21 @@ class _FeatureEditPageState extends State<_FeatureEditPage> {
           const SizedBox(height: 14),
           AppGlassTextField(
             controller: _model,
-            decoration: InputDecoration(
+            decoration: const InputDecoration(
               labelText: '模型覆盖 (可选)',
               hintText: '留空使用供应商默认模型',
-              border: const OutlineInputBorder(),
+              border: OutlineInputBorder(),
             ),
           ),
           const SizedBox(height: 14),
           DropdownButtonFormField<String>(
-            value: _contextMode,
+            key: ValueKey('ctx_$_contextMode'),
+            initialValue: _contextMode,
             decoration: const InputDecoration(
                 labelText: '文档上下文模式', border: OutlineInputBorder()),
             items: const [
-              DropdownMenuItem(value: 'inject', child: Text('注入正文(默认,兼容性最好)')),
-              DropdownMenuItem(value: 'tool', child: Text('工具读取(省 token)')),
+              DropdownMenuItem(value: 'tool', child: Text('工具读取(默认,省 token)')),
+              DropdownMenuItem(value: 'inject', child: Text('注入正文(兼容性最好)')),
               DropdownMenuItem(value: 'none', child: Text('不携带文档')),
             ],
             onChanged: (v) => setState(() => _contextMode = v ?? 'tool'),

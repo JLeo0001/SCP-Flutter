@@ -365,18 +365,29 @@ class AiSettings {
 /// 设置存取。main() 已 await PreferenceService.init(),此处的同步读取安全。
 class AiSettingsStore {
   static AiSettings _cache = AiSettings.fresh();
+  static bool _loaded = false;
 
-  /// 同步读取(带进程内缓存;save 后缓存随之更新)
-  static AiSettings loadSync() => _cache;
+  /// 同步读取(带进程内缓存;首次自动从磁盘加载,save 后缓存随之更新)
+  static AiSettings loadSync() {
+    if (!_loaded) {
+      try {
+        _cache = AiSettings.fromJsonString(PreferenceService.getAiSettingsJson());
+        _loaded = true;
+      } catch (_) {}
+    }
+    return _cache;
+  }
 
-  /// 每次进入设置/阅读页时调用一次,从磁盘刷新
+  /// 强制从磁盘刷新缓存
   static AiSettings reload() {
     _cache = AiSettings.fromJsonString(PreferenceService.getAiSettingsJson());
+    _loaded = true;
     return _cache;
   }
 
   static Future<void> save(AiSettings s) async {
     _cache = s;
+    _loaded = true;
     await PreferenceService.setAiSettingsJson(s.toJsonString());
   }
 

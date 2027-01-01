@@ -5,11 +5,13 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/ai/ai_models.dart';
 import '../../core/ai/ai_service.dart';
 import '../../core/ai/article_text.dart';
 import '../../core/theme/liquid_glass.dart';
+import 'ai_settings_page.dart';
 
 /// AI 助手对话页 —— 快捷功能 + 自由对话,流式输出
 ///
@@ -22,6 +24,7 @@ class AiChatPage extends StatefulWidget {
   final Color border;
   final bool dark;
   final String? autoRunFeatureId; // 打开后立即执行的快捷功能(框选菜单直达用)
+  final bool isSelection; // 是否来自阅读页划词选段(短选段优先直注,省一次工具轮次)
 
   const AiChatPage({
     super.key,
@@ -32,6 +35,7 @@ class AiChatPage extends StatefulWidget {
     required this.border,
     required this.dark,
     this.autoRunFeatureId,
+    this.isSelection = false,
   });
 
   @override
@@ -44,6 +48,7 @@ class _Msg {
   String text; // 实际发送/流式累积的内容;user 消息也保存,供后续对话作为历史
   String reasoning = ''; // 思考过程(仅展示,不回传请求)
   bool reasoningOpen = false; // 思考过程折叠态
+  bool reasoningUserToggled = false; // 用户手动点过展开/收起后不再自动覆盖
   bool streaming;
   bool error = false;
   final List<String> notes = []; // 工具读取记录,如「读取文档 1–4000 / 12345 字」
@@ -79,6 +84,10 @@ class _AiChatPageState extends State<AiChatPage> {
   StreamSubscription<AiStreamEvent>? _sub;
   Timer? _flushTimer;
   CancelToken? _cancelToken;
+  _Msg? _activeAssistant;
+  StringBuffer? _activeBuf;
+  StringBuffer? _activeRbuf;
+  String? _sessionProviderId; // 会话内临时切换的供应商 ID
   bool _generating = false;
   bool _stickBottom = true;
   int _genCount = 0; // 已完成/中止的生成次数
@@ -90,9 +99,7 @@ class _AiChatPageState extends State<AiChatPage> {
   @override
   void initState() {
     super.initState();
-    _settings = AiSettingsStore.loadSync();
-    _ctxTitle = _settings.includeTitle ? widget.docTitle : '';
-    _ctxContent = ArticleText.truncateMiddle(widget.articleText, _settings.contextMaxChars);
+    _reloadSettings(notify: false);
     _scroll.addListener(() {
       final nearBottom = _scroll.position.maxScrollExtent - _scroll.position.pixels < 240;
       _stickBottom = nearBottom;
@@ -111,10 +118,89 @@ class _AiChatPageState extends State<AiChatPage> {
     }
   }
 
+  void _reloadSettings({bool notify = true}) {
+    _settings = AiSettingsStore.loadSync();
+    _ctxTitle = _settings.includeTitle ? widget.docTitle : '';
+    _ctxContent = ArticleText.truncateMiddle(widget.articleText, _settings.contextMaxChars);
+    if (_sessionProviderId != null) {
+      final p = _settings.providerById(_sessionProviderId!);
+      if (p == null || !p.enabled || p.baseUrl.trim().isEmpty || p.model.trim().isEmpty) {
+        _sessionProviderId = null;
+      }
+    }
+    if (notify && mounted) setState(() {});
+  }
+
+  List<AiProviderConfig> get _usableProviders => _settings.providers
+      .where((p) => p.enabled && p.baseUrl.trim().isNotEmpty && p.model.trim().isNotEmpty)
+      .toList();
+
+  AiProviderConfig? _resolveSessionProvider(AiFeatureConfig f) {
+    if (_sessionProviderId != null) {
+      final p = _settings.providerById(_sessionProviderId!);
+      if (p != null && p.enabled && p.baseUrl.trim().isNotEmpty && p.model.trim().isNotEmpty) {
+        return p;
+      }
+    }
+    return _settings.resolveFeatureProvider(f);
+  }
+
+  Future<void> _openSettings() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const AiSettingsPage()),
+    );
+    if (mounted) _reloadSettings();
+  }
+
+  Future<void> _pickSessionProvider() async {
+    final list = _usableProviders;
+    if (list.length < 2) return;
+    final currentId = _sessionProviderId ?? _settings.chatCapability()?.provider.id;
+    final picked = await showModalBottomSheet<String>(
+      context: context,
+      useSafeArea: true,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text('切换当前会话供应商', style: Theme.of(ctx).textTheme.titleMedium),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close),
+                    onPressed: () => Navigator.pop(ctx),
+                  ),
+                ],
+              ),
+            ),
+            for (final prov in list)
+              ListTile(
+                title: Text(prov.name),
+                subtitle: Text('${prov.type.label} · ${prov.model.trim()}'),
+                trailing: prov.id == currentId
+                    ? Icon(Icons.check, color: Theme.of(ctx).colorScheme.primary)
+                    : null,
+                onTap: () => Navigator.pop(ctx, prov.id),
+              ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+    if (picked != null && mounted) {
+      setState(() => _sessionProviderId = picked);
+    }
+  }
+
   @override
   void dispose() {
     _sub?.cancel();
-    _cancelToken?.isCancelled = true;
+    _cancelToken?.cancel();
     _flushTimer?.cancel();
     _scroll.dispose();
     _input.dispose();
@@ -143,10 +229,21 @@ class _AiChatPageState extends State<AiChatPage> {
 
   // ── 发送 ──
 
+  /// 选段模式且选段未超字数上限时,直接注入选段正文,避免无谓的 read_document 工具往返
+  bool get _preferDirectInject =>
+      widget.isSelection &&
+      widget.articleText.isNotEmpty &&
+      widget.articleText.length <= _settings.contextMaxChars;
+
+  String _effectiveContextMode(AiFeatureConfig f) {
+    if (_preferDirectInject && f.contextMode == 'tool') return 'inject';
+    return f.contextMode;
+  }
+
   /// 系统提示词:按功能的上下文模式渲染
   String? _systemFor(AiFeatureConfig f) {
     final sp = f.systemPrompt;
-    switch (f.contextMode) {
+    switch (_effectiveContextMode(f)) {
       case 'none':
         final s = sp.replaceAll('{title}', '').replaceAll('{content}', '');
         return s.trim().isEmpty ? null : s;
@@ -157,7 +254,7 @@ class _AiChatPageState extends State<AiChatPage> {
         final out = (s + note).trim();
         return out.isEmpty ? null : out;
       default:
-        return sp.trim().isEmpty ? null : _render(sp, useContext: f.useArticleContext);
+        return sp.trim().isEmpty ? null : _render(sp, useContext: true);
     }
   }
 
@@ -177,7 +274,7 @@ class _AiChatPageState extends State<AiChatPage> {
   /// 功能的用户消息(按上下文模式)
   String _featureUserContent(AiFeatureConfig f) {
     final tpl = f.userPromptTemplate.trim();
-    switch (f.contextMode) {
+    switch (_effectiveContextMode(f)) {
       case 'none':
         return tpl.replaceAll('{title}', '').replaceAll('{content}', '');
       case 'tool':
@@ -186,13 +283,23 @@ class _AiChatPageState extends State<AiChatPage> {
             ? '$base\n\n请先调用 read_document 工具读取文档,再完成任务。'
             : base;
       default:
-        return _render(tpl, useContext: f.useArticleContext);
+        return _render(tpl, useContext: true);
     }
+  }
+
+  String _featureBubbleLabel(AiFeatureConfig f) {
+    if (widget.isSelection) {
+      final snippet = widget.articleText.trim().replaceAll(RegExp(r'\s+'), ' ');
+      final short = snippet.length > 120 ? '${snippet.substring(0, 120)}…' : snippet;
+      return short.isEmpty ? f.name : '${f.name}\n「$short」';
+    }
+    final title = widget.docTitle.trim();
+    return title.isEmpty ? f.name : '${f.name} · $title';
   }
 
   void _runFeature(AiFeatureConfig f) {
     if (_generating) return;
-    final provider = _settings.resolveFeatureProvider(f);
+    final provider = _resolveSessionProvider(f);
     if (provider == null || !provider.enabled) {
       _snack('「${f.name}」没有可用供应商,请到 AI 设置中检查');
       return;
@@ -203,29 +310,30 @@ class _AiChatPageState extends State<AiChatPage> {
       return;
     }
     final content = _featureUserContent(f);
-    final display = tpl.length > 160 ? '${tpl.substring(0, 160)}…' : tpl;
+    final mode = _effectiveContextMode(f);
     _sendTurn(
       _TurnRequest(
         provider: provider,
         model: f.model.trim().isNotEmpty ? f.model.trim() : null,
         system: _systemFor(f),
-        useTools: f.contextMode == 'tool' && widget.articleText.isNotEmpty,
+        useTools: mode == 'tool' && widget.articleText.isNotEmpty,
         messages: [AiMessage(role: 'user', content: content)],
       ),
-      userDisplay: display,
+      userDisplay: _featureBubbleLabel(f),
       userText: content,
     );
   }
 
-  void _sendChat() {
-    final text = _input.text.trim();
+  void _sendChat([String? preset]) {
+    final text = (preset ?? _input.text).trim();
     if (text.isEmpty || _generating) return;
     final cap = _settings.chatCapability();
     if (cap == null) {
       _snack('请先在 AI 设置中配置并启用供应商');
       return;
     }
-    _input.clear();
+    final provider = _resolveSessionProvider(cap.feature) ?? cap.provider;
+    if (preset == null) _input.clear();
     // 历史:只保留最近 20 条,控制 token
     final history = <AiMessage>[];
     for (final m in _msgs) {
@@ -233,12 +341,13 @@ class _AiChatPageState extends State<AiChatPage> {
       history.add(AiMessage(role: m.role, content: m.text));
     }
     if (history.length > 20) history.removeRange(0, history.length - 20);
+    final mode = _effectiveContextMode(cap.feature);
     _sendTurn(
       _TurnRequest(
-        provider: cap.provider,
+        provider: provider,
         model: cap.feature.model.trim().isNotEmpty ? cap.feature.model.trim() : null,
         system: _systemFor(cap.feature),
-        useTools: cap.feature.contextMode == 'tool' && widget.articleText.isNotEmpty,
+        useTools: mode == 'tool' && widget.articleText.isNotEmpty,
         messages: [...history, AiMessage(role: 'user', content: text)],
       ),
       userDisplay: text,
@@ -274,16 +383,28 @@ class _AiChatPageState extends State<AiChatPage> {
     // 节流刷新:delta 只写缓冲,定时统一 setState
     final buf = StringBuffer();
     final rbuf = StringBuffer();
+    _activeAssistant = assistant;
+    _activeBuf = buf;
+    _activeRbuf = rbuf;
     _flushTimer?.cancel();
     _flushTimer = Timer.periodic(const Duration(milliseconds: 80), (_) {
       if (buf.isEmpty && rbuf.isEmpty) return;
       if (rbuf.isNotEmpty) {
         assistant.reasoning += rbuf.toString();
         rbuf.clear();
+        // 思考阶段自动展开思考块(若用户未手动操作)
+        if (!assistant.reasoningUserToggled && assistant.text.isEmpty) {
+          assistant.reasoningOpen = true;
+        }
       }
       if (buf.isNotEmpty) {
+        final firstText = assistant.text.isEmpty;
         assistant.text += buf.toString();
         buf.clear();
+        // 开始输出正文后自动收起思考块(若用户未手动操作)
+        if (firstText && !assistant.reasoningUserToggled && assistant.reasoning.isNotEmpty) {
+          assistant.reasoningOpen = false;
+        }
       }
       setState(() {});
       _scrollToBottom();
@@ -329,7 +450,13 @@ class _AiChatPageState extends State<AiChatPage> {
     } else {
       _sub?.cancel();
       _sub = AiService.instance
-          .streamEvents(req.provider, messages: req.messages, system: req.system, model: req.model)
+          .streamEvents(
+            req.provider,
+            messages: req.messages,
+            system: req.system,
+            model: req.model,
+            cancel: token,
+          )
           .listen(
         (ev) {
           switch (ev) {
@@ -396,8 +523,17 @@ class _AiChatPageState extends State<AiChatPage> {
   void _finishGeneration(_Msg assistant, StringBuffer buf,
       {StringBuffer? rbuf, String? errorText, bool stopped = false}) {
     _flushTimer?.cancel();
-    if (buf.isNotEmpty) assistant.text += buf.toString();
-    if (rbuf != null && rbuf.isNotEmpty) assistant.reasoning += rbuf.toString();
+    if (rbuf != null && rbuf.isNotEmpty) {
+      assistant.reasoning += rbuf.toString();
+      rbuf.clear();
+    }
+    if (buf.isNotEmpty) {
+      assistant.text += buf.toString();
+      buf.clear();
+    }
+    if (!assistant.reasoningUserToggled && assistant.reasoning.isNotEmpty && assistant.text.isNotEmpty) {
+      assistant.reasoningOpen = false;
+    }
     assistant.streaming = false;
     if (errorText != null) {
       assistant.error = true;
@@ -410,6 +546,9 @@ class _AiChatPageState extends State<AiChatPage> {
     _generating = false;
     _sub = null;
     _cancelToken = null;
+    _activeAssistant = null;
+    _activeBuf = null;
+    _activeRbuf = null;
     if (mounted) setState(() {});
     _scrollToBottom();
   }
@@ -419,9 +558,23 @@ class _AiChatPageState extends State<AiChatPage> {
     _genCount++;
     _sub?.cancel();
     _sub = null;
-    _cancelToken?.isCancelled = true;
+    _cancelToken?.cancel();
     _cancelToken = null;
     _flushTimer?.cancel();
+    final active = _activeAssistant;
+    if (active != null) {
+      if (_activeRbuf != null && _activeRbuf!.isNotEmpty) {
+        active.reasoning += _activeRbuf!.toString();
+        _activeRbuf!.clear();
+      }
+      if (_activeBuf != null && _activeBuf!.isNotEmpty) {
+        active.text += _activeBuf!.toString();
+        _activeBuf!.clear();
+      }
+    }
+    _activeAssistant = null;
+    _activeBuf = null;
+    _activeRbuf = null;
     for (final m in _msgs) {
       if (m.streaming) {
         m.streaming = false;
@@ -454,13 +607,16 @@ class _AiChatPageState extends State<AiChatPage> {
     final fg = widget.fg;
     final sub = fg.withValues(alpha: 0.55);
     final cap = _settings.chatCapability();
-    final modeLabel = cap == null
+    final activeProvider = cap == null ? null : (_resolveSessionProvider(cap.feature) ?? cap.provider);
+    final effMode = cap == null ? null : _effectiveContextMode(cap.feature);
+    final modeLabel = effMode == null
         ? ''
-        : cap.feature.contextMode == 'tool'
+        : effMode == 'tool'
             ? ' · 工具读取'
-            : cap.feature.contextMode == 'none'
+            : effMode == 'none'
                 ? ' · 不带正文'
-                : ' · 注入正文';
+                : (widget.isSelection ? ' · 选段直注' : ' · 注入正文');
+    final canSwitchProvider = _usableProviders.length >= 2;
     final glass = context.liquidGlass.enabled;
     return Scaffold(
         backgroundColor: glass ? Colors.transparent : widget.bg,
@@ -468,20 +624,37 @@ class _AiChatPageState extends State<AiChatPage> {
           backgroundColor: glass ? Colors.transparent : widget.bg,
           foregroundColor: fg,
           elevation: 0,
-          title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Text('AI 助手', style: TextStyle(fontSize: 16)),
-            Text(
-              cap == null
-                  ? widget.docTitle
-                  : '${widget.docTitle} · ${cap.provider.name}$modeLabel',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 11, color: sub),
-            ),
-          ]),
+          title: GestureDetector(
+            onTap: canSwitchProvider ? _pickSessionProvider : null,
+            behavior: HitTestBehavior.opaque,
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(mainAxisSize: MainAxisSize.min, children: [
+                const Text('AI 助手', style: TextStyle(fontSize: 16)),
+                if (canSwitchProvider) ...[
+                  const SizedBox(width: 4),
+                  Icon(Icons.unfold_more, size: 15, color: sub),
+                ],
+              ]),
+              Text(
+                activeProvider == null
+                    ? widget.docTitle
+                    : '${widget.docTitle} · ${activeProvider.name}$modeLabel',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 11, color: sub),
+              ),
+            ]),
+          ),
           actions: [
             if (_msgs.isNotEmpty)
-              AppGlassIconButton(icon: const Icon(Icons.delete_sweep, size: 20), tooltip: '清空对话', onPressed: _clear),
+              AppGlassIconButton(
+                  icon: const Icon(Icons.delete_sweep, size: 20),
+                  tooltip: '清空对话',
+                  onPressed: _clear),
+            AppGlassIconButton(
+                icon: const Icon(Icons.tune, size: 20),
+                tooltip: 'AI 设置',
+                onPressed: _openSettings),
           ],
         ),
         body: Column(
@@ -499,17 +672,66 @@ class _AiChatPageState extends State<AiChatPage> {
   }
 
   Widget _buildEmpty(Color sub) {
+    final cap = _settings.chatCapability();
+    final activeProvider = cap == null ? null : (_resolveSessionProvider(cap.feature) ?? cap.provider);
     final feats = _quickFeatures;
+    const starterPrompts = [
+      '用三句话概括这篇文档的核心设定',
+      '这篇文档有哪些关键伏笔或隐含信息？',
+      '解释文中的收容等级与特殊术语',
+    ];
     return Center(
-      child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-        Icon(Icons.auto_awesome, size: 40, color: sub),
-        const SizedBox(height: 12),
-        Text('已就绪', style: TextStyle(color: sub, fontSize: 13)),
-        if (feats.isEmpty) ...[
-          const SizedBox(height: 6),
-          Text('在下方输入框向 AI 提问', style: TextStyle(color: sub, fontSize: 12)),
-        ],
-      ]),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+        child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+          Icon(Icons.auto_awesome, size: 38, color: sub),
+          const SizedBox(height: 10),
+          Text(
+            activeProvider == null ? '未配置可用供应商' : '${activeProvider.name} · ${activeProvider.model.trim()}',
+            style: TextStyle(color: sub, fontSize: 12.5),
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: 14),
+          if (activeProvider == null)
+            AppGlassOutlinedButton(
+              icon: Icons.tune,
+              label: '前往 AI 设置',
+              onPressed: _openSettings,
+            )
+          else if (feats.isNotEmpty)
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              alignment: WrapAlignment.center,
+              children: [
+                for (final f in feats)
+                  AppGlassActionChip(
+                    side: BorderSide(color: widget.border),
+                    backgroundColor: Colors.transparent,
+                    labelStyle: TextStyle(fontSize: 12.5, color: widget.fg.withValues(alpha: 0.85)),
+                    label: Text(f.name),
+                    onPressed: _generating ? null : () => _runFeature(f),
+                  ),
+              ],
+            )
+          else
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              alignment: WrapAlignment.center,
+              children: [
+                for (final q in starterPrompts)
+                  AppGlassActionChip(
+                    side: BorderSide(color: widget.border),
+                    backgroundColor: Colors.transparent,
+                    labelStyle: TextStyle(fontSize: 12, color: sub),
+                    label: Text(q),
+                    onPressed: _generating ? null : () => _sendChat(q),
+                  ),
+              ],
+            ),
+        ]),
+      ),
     );
   }
 
@@ -568,6 +790,15 @@ class _AiChatPageState extends State<AiChatPage> {
             child: MarkdownBody(
               data: body,
               styleSheet: _mdStyle(m.error ? Colors.red.shade300 : fg, sub),
+              onTapLink: (_, href, __) async {
+                if (href == null || href.trim().isEmpty) return;
+                final uri = Uri.tryParse(href.trim());
+                if (uri != null && await canLaunchUrl(uri)) {
+                  await launchUrl(uri, mode: LaunchMode.externalApplication);
+                } else {
+                  _snack('无法打开链接');
+                }
+              },
             ),
           ),
         const SizedBox(height: 4),
@@ -629,14 +860,19 @@ class _AiChatPageState extends State<AiChatPage> {
       children: [
         InkWell(
           borderRadius: BorderRadius.circular(6),
-          onTap: () => setState(() => m.reasoningOpen = !m.reasoningOpen),
+          onTap: () => setState(() {
+            m.reasoningUserToggled = true;
+            m.reasoningOpen = !m.reasoningOpen;
+          }),
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 2),
             child: Row(mainAxisSize: MainAxisSize.min, children: [
               Icon(Icons.psychology_alt_outlined, size: 14, color: sub),
               const SizedBox(width: 4),
               Text(
-                m.reasoningOpen ? '收起思考过程' : (thinking ? '思考中…' : '思考过程'),
+                thinking
+                    ? (m.reasoningOpen ? '思考中… (点击收起)' : '思考中…')
+                    : (m.reasoningOpen ? '收起思考过程' : '思考过程 (${m.reasoning.length} 字)'),
                 style: TextStyle(fontSize: 11.5, color: sub),
               ),
               AnimatedRotation(

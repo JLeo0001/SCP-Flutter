@@ -556,6 +556,7 @@ void main() {
   });
   _reasoningTests();
   _contextModeMigrationTests();
+  _protocolFixTests();
 
 }
 
@@ -676,6 +677,151 @@ void _contextModeMigrationTests() {
       final back = AiSettings.fromJsonString(s.toJsonString());
       expect(back.ctxToolMigrated, isTrue);
       expect(back.features.map((f) => f.contextMode), everyElement('tool'));
+    });
+  });
+}
+
+void _protocolFixTests() {
+  AiProviderConfig mkProv(AiProviderType t, {String baseUrl = 'https://api.example.com/v1'}) =>
+      AiProviderConfig(
+        id: 'x',
+        name: 'n',
+        type: t,
+        baseUrl: baseUrl,
+        apiKey: 'k',
+        model: 'm-1',
+      );
+
+  group('协议修复与完善验证', () {
+    test('Gemini thought=true 不混入 extractDelta 与 extractResponse 正文', () {
+      const frame =
+          '{"candidates":[{"content":{"parts":[{"thought":true,"text":"先思考"},{"text":"最终答案"}]}}]}';
+      final d = AiService.extractDelta(AiProviderType.gemini, const AiSseFrame(frame));
+      expect(d?.text, '最终答案');
+      final (full, _) = AiService.extractResponse(AiProviderType.gemini, frame);
+      expect(full, '最终答案');
+      expect(AiService.extractReasoningDelta(AiProviderType.gemini, const AiSseFrame(frame)), '先思考');
+      expect(AiService.extractReasoningFull(AiProviderType.gemini, frame), '先思考');
+    });
+
+    test('Gemini 非流式多工具调用生成递增 fn0 / fn1 标识', () {
+      const body =
+          '{"candidates":[{"content":{"parts":[{"functionCall":{"name":"read_document","args":{"offset":0}}},{"functionCall":{"name":"read_document","args":{"offset":4000}}}]}}]}';
+      final (_, calls) = AiService.extractResponse(AiProviderType.gemini, body);
+      expect(calls.length, 2);
+      expect(calls[0].id, 'fn0');
+      expect(calls[1].id, 'fn1');
+    });
+
+    test('Gemini /v1beta 与 OpenAI /chat/completions 地址去重', () {
+      final g = mkProv(AiProviderType.gemini,
+          baseUrl: 'https://generativelanguage.googleapis.com/v1beta/');
+      expect(
+        AiService.buildUri(g, streaming: true).toString(),
+        'https://generativelanguage.googleapis.com/v1beta/models/m-1:streamGenerateContent?alt=sse',
+      );
+      final o = mkProv(AiProviderType.openai,
+          baseUrl: 'https://api.openai.com/v1/chat/completions');
+      expect(
+        AiService.buildUri(o, streaming: true).toString(),
+        'https://api.openai.com/v1/chat/completions',
+      );
+    });
+
+    test('Claude 与 Gemini 连续多条 tool 结果合并进单条 user 消息', () {
+      const msgs = [
+        AiMessage(role: 'assistant', content: '', toolCalls: [
+          AiToolCall(id: 'c1', name: 'read_document', arguments: '{"offset":0}'),
+          AiToolCall(id: 'c2', name: 'read_document', arguments: '{"offset":4000}'),
+        ]),
+        AiMessage(role: 'tool', content: 'R1', toolCallId: 'c1', toolName: 'read_document'),
+        AiMessage(role: 'tool', content: 'R2', toolCallId: 'c2', toolName: 'read_document'),
+      ];
+
+      final cBody = jsonDecode(AiService.buildBody(
+        mkProv(AiProviderType.claude),
+        messages: msgs,
+        streaming: false,
+        includeTools: true,
+      )) as Map<String, dynamic>;
+      final cMsgs = cBody['messages'] as List;
+      expect(cMsgs.length, 2);
+      expect(cMsgs[1]['role'], 'user');
+      expect((cMsgs[1]['content'] as List).length, 2);
+      expect(cMsgs[1]['content'][0]['tool_use_id'], 'c1');
+      expect(cMsgs[1]['content'][1]['tool_use_id'], 'c2');
+
+      final gBody = jsonDecode(AiService.buildBody(
+        mkProv(AiProviderType.gemini),
+        messages: msgs,
+        streaming: false,
+        includeTools: true,
+      )) as Map<String, dynamic>;
+      final gContents = gBody['contents'] as List;
+      expect(gContents.length, 2);
+      expect(gContents[1]['role'], 'user');
+      expect((gContents[1]['parts'] as List).length, 2);
+      expect(gBody.containsKey('generationConfig'), isFalse);
+    });
+
+    test('模型列表 URI 构造与三协议解析', () {
+      expect(
+        AiService.buildModelsUri(mkProv(AiProviderType.openai,
+                baseUrl: 'https://api.openai.com/v1/chat/completions'))
+            .toString(),
+        'https://api.openai.com/v1/models',
+      );
+      expect(
+        AiService.buildModelsUri(mkProv(AiProviderType.claude,
+                baseUrl: 'https://api.anthropic.com'))
+            .toString(),
+        'https://api.anthropic.com/v1/models',
+      );
+      expect(
+        AiService.buildModelsUri(mkProv(AiProviderType.gemini,
+                baseUrl: 'https://generativelanguage.googleapis.com/v1beta'))
+            .toString(),
+        'https://generativelanguage.googleapis.com/v1beta/models',
+      );
+
+      expect(
+        AiService.parseModelList(
+            AiProviderType.openai, '{"data":[{"id":"gpt-4o"},{"id":"deepseek-chat"}]}'),
+        ['deepseek-chat', 'gpt-4o'],
+      );
+      expect(
+        AiService.parseModelList(AiProviderType.gemini,
+            '{"models":[{"name":"models/gemini-2.5-pro"},{"name":"models/gemini-2.5-flash"}]}'),
+        ['gemini-2.5-flash', 'gemini-2.5-pro'],
+      );
+    });
+
+    test('CancelToken 取消即触发监听且幂等', () {
+      final token = CancelToken();
+      var count = 0;
+      token.addListener(() => count++);
+      token.cancel();
+      token.cancel();
+      expect(token.isCancelled, isTrue);
+      expect(count, 1);
+    });
+
+    test('AiToolCallBuffer 未收到 content_block_stop 时 collect 仍冲出 Claude 工具调用', () {
+      final b = AiToolCallBuffer();
+      b.feed(
+        AiProviderType.claude,
+        const AiSseFrame(
+            '{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"tu9","name":"read_document"}}'),
+      );
+      b.feed(
+        AiProviderType.claude,
+        const AiSseFrame(
+            '{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\\"offset\\":20}"}}'),
+      );
+      final calls = b.collect();
+      expect(calls.length, 1);
+      expect(calls[0].id, 'tu9');
+      expect(calls[0].arguments, '{"offset":20}');
     });
   });
 }
