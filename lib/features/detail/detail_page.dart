@@ -21,6 +21,7 @@ import '../search/search_page.dart';
 import '../user/favorite_list_page.dart';
 import 'reading_settings.dart';
 import 'selection_menu.dart';
+import 'toc_sheet.dart';
 import '../../core/theme/liquid_glass.dart';
 
 /// 详情页 — WebView 渲染 + 完整阅读功能
@@ -56,7 +57,7 @@ class _DetailPageState extends State<DetailPage> with WidgetsBindingObserver, Ro
   bool _positionRestored = false;
   double? _pendingScrollY; // 页面加载完成后要恢复的滚动位置
   int _readingPct = -1; // 阅读进度百分比（Reader 通道上报，-1=未上报/页面不可滚动）
-  List<_TocItem> _toc = []; // 文档目录（h1-h3），由页面 JS 上报
+  List<TocItem> _toc = []; // 文档目录（h1-h3），由页面 JS 上报
   final ValueNotifier<int> _tocActive = ValueNotifier<int>(-1); // 当前章节索引
   static const MethodChannel _selectionGate =
       MethodChannel('scp_app/selection_gate'); // 原生层吞掉系统选择菜单
@@ -1038,10 +1039,10 @@ $content
       case 'toc': // 页面解析出目录
         final list = data['items'];
         if (list is! List) return;
-        final items = <_TocItem>[];
+        final items = <TocItem>[];
         for (final it in list) {
           if (it is Map && it['id'] != null) {
-            items.add(_TocItem(
+            items.add(TocItem(
               level: (it['lvl'] as num?)?.toInt() ?? 2,
               text: (it['text'] ?? '').toString(),
               id: it['id'].toString(),
@@ -1116,62 +1117,18 @@ $content
     if (_toc.length < 2) return;
     await showAppGlassBottomSheet(
       context: context,
+      isScrollControlled: true,
       showDragHandle: true,
-      constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.7),
-      builder: (sheetCtx) {
-        // 面板内的跳转按钮用 PopScope 之外的方式：点击项 → 关面板 → 滚动
-        return SafeArea(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-                child: Row(children: [
-                  Text('目录', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: Theme.of(sheetCtx).colorScheme.onSurface)),
-                  const Spacer(),
-                  Text('${_toc.length} 个章节', style: TextStyle(fontSize: 12, color: Theme.of(sheetCtx).colorScheme.onSurfaceVariant)),
-                ]),
-              ),
-              Flexible(
-                child: ValueListenableBuilder<int>(
-                  valueListenable: _tocActive,
-                  builder: (_, active, __) => ListView.builder(
-                    shrinkWrap: true,
-                    itemCount: _toc.length,
-                    itemBuilder: (_, i) {
-                      final it = _toc[i];
-                      final isCur = i == active;
-                      final indent = (it.level - 1) * 14.0;
-                      return AppGlassListTile(
-                        dense: true,
-                        visualDensity: const VisualDensity(vertical: -1),
-                        contentPadding: EdgeInsets.only(left: 16 + indent, right: 16),
-                        leading: isCur
-                            ? Icon(Icons.circle, size: 8, color: Theme.of(sheetCtx).colorScheme.primary)
-                            : null,
-                        title: Text(
-                          it.text,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: it.level == 1 ? 15 : 14,
-                            fontWeight: isCur ? FontWeight.w600 : (it.level == 1 ? FontWeight.w600 : FontWeight.normal),
-                            color: isCur ? Theme.of(sheetCtx).colorScheme.primary : Theme.of(sheetCtx).colorScheme.onSurface,
-                          ),
-                        ),
-                        onTap: () {
-                          Navigator.pop(sheetCtx);
-                          _tocGo(it.id);
-                        },
-                      );
-                    },
-                  ),
-                ),
-              ),
-            ],
-          ),
-        );
-      },
+      constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.78),
+      builder: (_) => ReadingTocSheet(
+        docTitle: widget.title,
+        items: _toc,
+        activeIndex: _tocActive,
+        readingPct: _readingPct,
+        onSelect: (it) => _tocGo(it.id),
+        onJumpTop: _jumpToTop,
+        onJumpBottom: _jumpToBottom,
+      ),
     );
   }
 
@@ -1526,6 +1483,16 @@ $content
     }
   }
 
+  Future<void> _jumpToBottom() async {
+    if (_webController != null) {
+      try {
+        await _webController!.runJavaScript(
+          'window.scrollTo({top:document.documentElement.scrollHeight,behavior:"smooth"})',
+        );
+      } catch (_) {}
+    }
+  }
+
   // ═══ 构建 ═══
 
   @override
@@ -1787,11 +1754,4 @@ class _ReadingPalette {
   }
 }
 
-/// 文档目录条目（由页面内 JS 采集 h1-h3 后上报）
-class _TocItem {
-  final int level; // 1=h1 2=h2 3=h3
-  final String text;
-  final String id; // 元素 id，交给 window.__tocGo 滚动定位
 
-  const _TocItem({required this.level, required this.text, required this.id});
-}
