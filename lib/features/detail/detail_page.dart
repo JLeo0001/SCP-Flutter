@@ -1521,7 +1521,9 @@ $content
           if (AiSettingsStore.available(AiSettingsStore.reload()))
             AppGlassIconButton(icon: const Icon(Icons.auto_awesome, size: 20), tooltip: 'AI 助手', onPressed: _openAiAssistant),
           AppGlassIconButton(icon: const Icon(Icons.settings, size: 20), tooltip: '阅读设置', onPressed: _showSettings),
-          PopupMenuButton<String>(
+          AppGlassMenuButton(
+            icon: Icons.more_vert,
+            tooltip: '更多操作',
             onSelected: (v) {
               switch (v) {
                 case 'like': _toggleLike(); break;
@@ -1535,30 +1537,19 @@ $content
                 case 'read': _markRead(); break;
               }
             },
-            itemBuilder: (ctx) => [
-              PopupMenuItem(value: 'like', child: Row(children: [
-                Icon(_isLiked ? Icons.favorite : Icons.favorite_border, size: 20, color: Theme.of(ctx).colorScheme.onSurface),
-                const SizedBox(width: 8), Text(_isLiked ? '取消收藏' : '收藏'),
-              ])),
-              PopupMenuItem(value: 'later', child: Row(children: [
-                Icon(Icons.bookmark_border, size: 20, color: Theme.of(ctx).colorScheme.onSurface), SizedBox(width: 8), Text(_isInLater ? '移出待读' : '加入待读'),
-              ])),
-              const PopupMenuDivider(),
-              PopupMenuItem(value: 'refresh', child: Row(children: [
-                Icon(Icons.refresh, size: 20, color: Theme.of(ctx).colorScheme.onSurface), SizedBox(width: 8), Text('刷新'),
-              ])),
-              PopupMenuItem(value: 'browser', child: Row(children: [
-                Icon(Icons.open_in_browser, size: 20, color: Theme.of(ctx).colorScheme.onSurface), SizedBox(width: 8), Text('浏览器打开'),
-              ])),
-              PopupMenuItem(value: 'copy', child: Row(children: [
-                Icon(Icons.copy, size: 20, color: Theme.of(ctx).colorScheme.onSurface), SizedBox(width: 8), Text('复制链接'),
-              ])),
-              if (!_isRead) PopupMenuItem(value: 'read', child: Row(children: [
-                Icon(Icons.check_circle_outline, size: 20, color: Theme.of(ctx).colorScheme.onSurface), SizedBox(width: 8), Text('标记已读'),
-              ])),
-              if (_isRead) PopupMenuItem(value: 'read', child: Row(children: [
-                Icon(Icons.undo, size: 20, color: Theme.of(ctx).colorScheme.onSurface), SizedBox(width: 8), Text('取消已读'),
-              ])),
+            entries: [
+              AppGlassMenuEntry('like', _isLiked ? '取消收藏' : '收藏',
+                  icon: _isLiked ? Icons.favorite : Icons.favorite_border),
+              AppGlassMenuEntry('later', _isInLater ? '移出待读' : '加入待读',
+                  icon: Icons.bookmark_border),
+              const AppGlassMenuEntry.divider(),
+              AppGlassMenuEntry('refresh', '刷新', icon: Icons.refresh),
+              AppGlassMenuEntry('browser', '浏览器打开', icon: Icons.open_in_browser),
+              AppGlassMenuEntry('copy', '复制链接', icon: Icons.copy),
+              if (!_isRead)
+                AppGlassMenuEntry('read', '标记已读', icon: Icons.check_circle_outline),
+              if (_isRead)
+                AppGlassMenuEntry('read', '取消已读', icon: Icons.undo),
             ],
           ),
         ],

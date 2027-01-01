@@ -2070,3 +2070,87 @@ class AppGlassOutlinedButton extends StatelessWidget {
     return OutlinedButton(onPressed: onPressed, child: Text(label));
   }
 }
+
+/// 菜单项描述：供 AppGlassMenuButton 使用。
+class AppGlassMenuEntry {
+  const AppGlassMenuEntry(this.value, this.label, {this.icon, this.isDestructive = false})
+      : isDivider = false;
+
+  const AppGlassMenuEntry.divider()
+      : value = '',
+        label = '',
+        icon = null,
+        isDestructive = false,
+        isDivider = true;
+
+  final String value;
+  final String label;
+  final IconData? icon;
+  final bool isDestructive;
+  final bool isDivider;
+}
+
+/// 弹出菜单：玻璃模式用 GlassMenu（毛玻璃面板 + 弹性按压 + 光晕），
+/// 其余主题原样 PopupMenuButton。
+class AppGlassMenuButton extends StatelessWidget {
+  const AppGlassMenuButton({
+    super.key,
+    required this.icon,
+    required this.entries,
+    required this.onSelected,
+    this.tooltip,
+    this.iconSize = 20,
+  });
+
+  final IconData icon;
+  final List<AppGlassMenuEntry> entries;
+  final ValueChanged<String> onSelected;
+  final String? tooltip;
+  final double iconSize;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!context.liquidGlass.enabled) {
+      return PopupMenuButton<String>(
+        icon: Icon(icon, size: iconSize),
+        tooltip: tooltip,
+        onSelected: onSelected,
+        itemBuilder: (ctx) => [
+          for (final e in entries)
+            if (e.isDivider)
+              const PopupMenuDivider()
+            else
+              PopupMenuItem(
+                value: e.value,
+                child: Row(children: [
+                  if (e.icon != null)
+                    Icon(e.icon, size: 20, color: Theme.of(ctx).colorScheme.onSurface),
+                  if (e.icon != null) const SizedBox(width: 8),
+                  Text(e.label),
+                ]),
+              ),
+        ],
+      );
+    }
+    return lg.GlassMenu(
+      menuSemanticLabel: tooltip,
+      triggerBuilder: (ctx, toggle) => AppGlassIconButton(
+        icon: Icon(icon, size: iconSize),
+        tooltip: tooltip,
+        onPressed: toggle,
+      ),
+      items: [
+        for (final e in entries)
+          if (e.isDivider)
+            const lg.GlassMenuDivider()
+          else
+            lg.GlassMenuItem(
+              title: e.label,
+              icon: e.icon == null ? null : Icon(e.icon),
+              isDestructive: e.isDestructive,
+              onTap: () => onSelected(e.value),
+            ),
+      ],
+    );
+  }
+}
