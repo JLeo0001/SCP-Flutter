@@ -2001,13 +2001,15 @@ class AppGlassFilledButton extends StatelessWidget {
       if (onPressed == null) {
         content = Opacity(opacity: 0.5, child: content);
       }
+      final h = height ?? 44;
       return lg.GlassButton.custom(
         onTap: onPressed ?? () {},
         label: label,
         style: lg.GlassButtonStyle.prominent,
         quality: lg.GlassQuality.standard,
+        shape: lg.LiquidRoundedSuperellipse(borderRadius: h <= 36 ? 12 : 16),
         width: width,
-        height: height ?? 44,
+        height: h,
         child: content,
       );
     }
@@ -2058,13 +2060,15 @@ class AppGlassTonalButton extends StatelessWidget {
       if (onPressed == null) {
         content = Opacity(opacity: 0.5, child: content);
       }
+      final h = height ?? 44;
       return lg.GlassButton.custom(
         onTap: onPressed ?? () {},
         label: label,
         style: lg.GlassButtonStyle.filled,
         quality: lg.GlassQuality.standard,
+        shape: lg.LiquidRoundedSuperellipse(borderRadius: h <= 36 ? 12 : 16),
         width: width,
-        height: height ?? 44,
+        height: h,
         child: content,
       );
     }
@@ -2115,13 +2119,15 @@ class AppGlassOutlinedButton extends StatelessWidget {
       if (onPressed == null) {
         content = Opacity(opacity: 0.5, child: content);
       }
+      final h = height ?? 44;
       return lg.GlassButton.custom(
         onTap: onPressed ?? () {},
         label: label,
         style: lg.GlassButtonStyle.filled,
         quality: lg.GlassQuality.standard,
+        shape: lg.LiquidRoundedSuperellipse(borderRadius: h <= 36 ? 12 : 16),
         width: width,
-        height: height ?? 44,
+        height: h,
         child: content,
       );
     }

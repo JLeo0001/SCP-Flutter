@@ -184,9 +184,9 @@ class _AppStaggeredEntranceState extends State<AppStaggeredEntrance>
 }
 
 /// 保持页面状态的底部/侧边 Tab 流畅切换器：
-/// 保留 IndexedStack 的全部状态，同时赋予轻微缩放 + 淡入过渡，
-/// 适用于默认主题与液态玻璃主题。
-class AppAnimatedTabSwitcher extends StatelessWidget {
+/// 基于 IndexedStack 确保任意时刻仅绘制当前页（杜绝重影与多层玻璃叠加），
+/// 切页时对新页面施加轻量淡入 + 微缩放过渡，适用于默认主题与液态玻璃主题。
+class AppAnimatedTabSwitcher extends StatefulWidget {
   const AppAnimatedTabSwitcher({
     super.key,
     required this.index,
@@ -197,32 +197,66 @@ class AppAnimatedTabSwitcher extends StatelessWidget {
   final List<Widget> children;
 
   @override
-  Widget build(BuildContext context) {
-    final reduce = AppMotion.reduceMotion(context);
-    final duration = reduce ? Duration.zero : const Duration(milliseconds: 240);
+  State<AppAnimatedTabSwitcher> createState() => _AppAnimatedTabSwitcherState();
+}
 
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        for (var i = 0; i < children.length; i++)
-          IgnorePointer(
-            ignoring: i != index,
-            child: TickerMode(
-              enabled: i == index,
-              child: AnimatedOpacity(
-                opacity: i == index ? 1.0 : 0.0,
-                duration: duration,
-                curve: AppMotion.effectsCurve,
-                child: AnimatedScale(
-                  scale: i == index ? 1.0 : 0.985,
-                  duration: duration,
-                  curve: AppMotion.spatialCurve,
-                  child: children[i],
-                ),
+class _AppAnimatedTabSwitcherState extends State<AppAnimatedTabSwitcher>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+  late final Animation<double> _opacity;
+  late final Animation<double> _scale;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: AppMotion.fast,
+      value: 1.0,
+    );
+    _opacity = Tween<double>(begin: 0.2, end: 1.0).animate(
+      CurvedAnimation(parent: _controller, curve: AppMotion.effectsCurve),
+    );
+    _scale = Tween<double>(begin: 0.985, end: 1.0).animate(
+      CurvedAnimation(parent: _controller, curve: AppMotion.spatialCurve),
+    );
+  }
+
+  @override
+  void didUpdateWidget(covariant AppAnimatedTabSwitcher oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.index != oldWidget.index) {
+      if (AppMotion.reduceMotion(context)) {
+        _controller.value = 1.0;
+      } else {
+        _controller.forward(from: 0.0);
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FadeTransition(
+      opacity: _opacity,
+      child: ScaleTransition(
+        scale: _scale,
+        child: IndexedStack(
+          index: widget.index,
+          children: [
+            for (var i = 0; i < widget.children.length; i++)
+              TickerMode(
+                enabled: i == widget.index,
+                child: widget.children[i],
               ),
-            ),
-          ),
-      ],
+          ],
+        ),
+      ),
     );
   }
 }
