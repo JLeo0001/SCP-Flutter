@@ -75,7 +75,9 @@ class _DetailPageState extends State<DetailPage> with WidgetsBindingObserver, Ro
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _setSelectionGate(true);
-    _loadData();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _loadData();
+    });
   }
 
   @override
@@ -382,7 +384,7 @@ $customFontFaces
     color: $textColor; background: $bgColor;
     max-width: 740px;
     margin: 0 auto;
-    padding: ${mounted && context.liquidGlass.enabled && !PreferenceService.getFullScreen() ? (MediaQuery.paddingOf(context).top + kToolbarHeight + 16).round() : 18}px ${PreferenceService.getPagePadding() == 0 ? '12px' : PreferenceService.getPagePadding() == 2 ? '26px' : '20px'} ${mounted && context.liquidGlass.enabled && !PreferenceService.getFullScreen() ? (MediaQuery.paddingOf(context).bottom + 96).round() : 64}px;
+    padding: 18px ${PreferenceService.getPagePadding() == 0 ? '12px' : PreferenceService.getPagePadding() == 2 ? '26px' : '20px'} 64px;
     word-wrap: break-word; overflow-wrap: break-word;
     text-align: ${PreferenceService.getTextAlign() == 0 ? 'left' : 'justify'};
     -webkit-font-smoothing: antialiased;
@@ -1179,6 +1181,7 @@ $content
         }
       },
       onNavigationRequest: (req) async {
+        if (!req.isMainFrame) return NavigationDecision.navigate;
         if (req.url.startsWith('about:blank')) return NavigationDecision.navigate;
         final uri = Uri.tryParse(req.url);
         if (uri == null) {
@@ -1785,8 +1788,10 @@ $content
     final pal = _ReadingPalette.of(readingTheme, Theme.of(context).brightness);
     final useGlassChrome = glass && readingTheme == 0;
     return Scaffold(
-      extendBodyBehindAppBar: glass && !fullScreen,
-      extendBody: glass && !fullScreen,
+      // WebView 为原生 PlatformView：禁用 extendBodyBehindAppBar/extendBody，
+      // 避免顶栏/底栏的液态玻璃模糊或着色器层叠加在 WebView 上导致 Android 端白屏。
+      extendBodyBehindAppBar: false,
+      extendBody: false,
       backgroundColor: useGlassChrome ? Colors.transparent : pal.bgColor,
       appBar: fullScreen ? null : AppGlassAppBar(
         backgroundColor: (glass || useGlassChrome) ? Colors.transparent : pal.bgColor,
@@ -1883,10 +1888,7 @@ $content
                       ),
                       if (_readingPct > 0)
                         Positioned(
-                          bottom: MediaQuery.of(context).padding.bottom +
-                              (glass && !fullScreen
-                                  ? (context.isCompactHeight ? 68 : 78)
-                                  : 14),
+                          bottom: MediaQuery.of(context).padding.bottom + 14,
                           right: 16,
                           child: IgnorePointer(
                             child: Container(
@@ -1990,10 +1992,9 @@ $content
         child: ClipRRect(
           borderRadius: BorderRadius.circular(20),
           child: lg.GlassContainer(
-            useOwnLayer: true,
             settings: settings,
             shape: const lg.LiquidRoundedSuperellipse(borderRadius: 20),
-            quality: lg.GlassQuality.minimal,
+            quality: context.liquidGlass.quality,
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
             child: DecoratedBox(
               decoration: BoxDecoration(
@@ -2078,10 +2079,9 @@ $content
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(30),
                     child: lg.GlassContainer(
-                      useOwnLayer: true,
                       settings: pillSettings,
                       shape: const lg.LiquidRoundedSuperellipse(borderRadius: 30),
-                      quality: lg.GlassQuality.minimal,
+                      quality: context.liquidGlass.quality,
                       padding: EdgeInsets.zero,
                       child: DecoratedBox(
                         decoration: BoxDecoration(
