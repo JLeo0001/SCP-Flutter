@@ -1585,16 +1585,16 @@ $content
                             ? Colors.white54 : Colors.grey.shade600)),
                     const SizedBox(height: 16),
                     Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                      ElevatedButton.icon(
-                        icon: const Icon(Icons.refresh, size: 18),
+                      AppGlassFilledButton(
+                        label: '刷新',
+                        icon: Icons.refresh,
                         onPressed: () {
                           setState(() { _loading = true; _detailHtml = null; });
                           _loadData();
                         },
-                        label: const Text('刷新'),
                       ),
                       const SizedBox(width: 12),
-                      ElevatedButton(onPressed: _openInBrowser, child: const Text('在浏览器中打开')),
+                      AppGlassFilledButton(label: '在浏览器中打开', icon: Icons.public, onPressed: _openInBrowser),
                     ]),
                   ],
                 ))

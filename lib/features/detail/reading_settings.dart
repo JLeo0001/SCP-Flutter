@@ -540,22 +540,18 @@ class _ReadingSettingsPanelState extends State<ReadingSettingsPanel> {
 
   /// 可折叠的字体列表（超过6个时）
   Widget _buildCollapsibleFonts(ColorScheme cs) {
-    return Theme(
-      data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
-      child: ExpansionTile(
-        tilePadding: EdgeInsets.zero,
-        title: Text('自定义字体 (${_customFontNames.length}个)',
-            style: TextStyle(fontSize: 13, color: cs.primary)),
-        childrenPadding: const EdgeInsets.only(top: 4),
-        children: [
-          Align(
-            alignment: Alignment.centerLeft,
-            child: _chipWrap([
-              for (int i = 0; i < _customFontNames.length; i++) _fontChip(i, cs),
-            ]),
-          ),
-        ],
-      ),
+    return AppGlassExpansionTile(
+      title: Text('自定义字体 (${_customFontNames.length}个)',
+          style: TextStyle(fontSize: 13, color: cs.primary)),
+      childrenPadding: const EdgeInsets.only(top: 4),
+      children: [
+        Align(
+          alignment: Alignment.centerLeft,
+          child: _chipWrap([
+            for (int i = 0; i < _customFontNames.length; i++) _fontChip(i, cs),
+          ]),
+        ),
+      ],
     );
   }
 }

@@ -82,10 +82,10 @@ class _RandomPageState extends State<RandomPage> {
                   ),
                 ),
                 const SizedBox(height: 16),
-                TextButton.icon(
+                AppGlassFilledButton(
+                  label: '换一篇',
+                  icon: Icons.shuffle,
                   onPressed: _fetch,
-                  icon: const Icon(Icons.shuffle),
-                  label: const Text('换一篇'),
                 ),
               ] else ...[
                 const Icon(Icons.error_outline,
@@ -93,8 +93,8 @@ class _RandomPageState extends State<RandomPage> {
                 const SizedBox(height: 16),
                 const Text('暂无数据'),
                 const SizedBox(height: 16),
-                ElevatedButton(
-                    onPressed: _fetch, child: const Text('重试')),
+                AppGlassFilledButton(
+                    label: '重试', icon: Icons.refresh, onPressed: _fetch),
               ],
             ],
           ),

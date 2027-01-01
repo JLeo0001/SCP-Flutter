@@ -1926,3 +1926,227 @@ Future<T?> showAppGlassBottomSheet<T>({
     ),
   );
 }
+
+// ─────────────────────── 补充覆盖 ───────────────────────
+
+/// 开关设置行：玻璃模式用 GlassListTile + GlassSwitch 组合，
+/// 其余主题原样 SwitchListTile。
+class AppGlassSwitchTile extends StatelessWidget {
+  const AppGlassSwitchTile({
+    super.key,
+    required this.title,
+    this.subtitle,
+    required this.value,
+    required this.onChanged,
+    this.dense = false,
+    this.contentPadding,
+  });
+
+  final Widget title;
+  final Widget? subtitle;
+  final bool value;
+  final ValueChanged<bool>? onChanged;
+  final bool dense;
+  final EdgeInsetsGeometry? contentPadding;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!context.liquidGlass.enabled) {
+      return SwitchListTile(
+        dense: dense,
+        contentPadding: contentPadding ?? EdgeInsets.zero,
+        title: title,
+        subtitle: subtitle,
+        value: value,
+        onChanged: onChanged,
+      );
+    }
+    return lg.GlassListTile(
+      title: title,
+      subtitle: subtitle,
+      contentPadding: contentPadding ??
+          EdgeInsets.symmetric(horizontal: 16, vertical: dense ? 4 : 8),
+      onTap: onChanged == null ? null : () => onChanged!(!value),
+      trailing: lg.GlassSwitch(
+        value: value,
+        onChanged: onChanged,
+        quality: lg.GlassQuality.standard,
+      ),
+    );
+  }
+}
+
+/// 可折叠区：玻璃模式用 GlassListTile 头部 + 动画展开体，
+/// 其余主题原样 ExpansionTile。
+class AppGlassExpansionTile extends StatefulWidget {
+  const AppGlassExpansionTile({
+    super.key,
+    required this.title,
+    required this.children,
+    this.leading,
+    this.trailing,
+    this.childrenPadding,
+    this.initiallyExpanded = false,
+  });
+
+  final Widget title;
+  final Widget? leading;
+  final Widget? trailing;
+  final List<Widget> children;
+  final EdgeInsetsGeometry? childrenPadding;
+  final bool initiallyExpanded;
+
+  @override
+  State<AppGlassExpansionTile> createState() => _AppGlassExpansionTileState();
+}
+
+class _AppGlassExpansionTileState extends State<AppGlassExpansionTile> {
+  late bool _open = widget.initiallyExpanded;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!context.liquidGlass.enabled) {
+      return ExpansionTile(
+        title: widget.title,
+        leading: widget.leading,
+        childrenPadding: widget.childrenPadding,
+        initiallyExpanded: widget.initiallyExpanded,
+        children: widget.children,
+      );
+    }
+    final cs = Theme.of(context).colorScheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        lg.GlassListTile(
+          title: widget.title,
+          leading: widget.leading,
+          contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+          onTap: () => setState(() => _open = !_open),
+          trailing: AnimatedRotation(
+            turns: _open ? 0.5 : 0,
+            duration: const Duration(milliseconds: 200),
+            child: widget.trailing ??
+                Icon(Icons.expand_more, color: cs.onSurfaceVariant),
+          ),
+        ),
+        AnimatedCrossFade(
+          duration: const Duration(milliseconds: 200),
+          sizeCurve: Curves.easeInOut,
+          crossFadeState: _open ? CrossFadeState.showSecond : CrossFadeState.showFirst,
+          firstChild: const SizedBox(width: double.infinity),
+          secondChild: Padding(
+            padding: widget.childrenPadding ?? const EdgeInsets.only(top: 4),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: widget.children),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// 实心主按钮：玻璃模式用 GlassButton.custom（prominent 玻璃），
+/// 其余主题原样 FilledButton / FilledButton.icon。
+class AppGlassFilledButton extends StatelessWidget {
+  const AppGlassFilledButton({
+    super.key,
+    required this.label,
+    this.icon,
+    this.onPressed,
+    this.width,
+    this.height,
+  });
+
+  final String label;
+  final IconData? icon;
+  final VoidCallback? onPressed;
+  final double? width;
+  final double? height;
+
+  @override
+  Widget build(BuildContext context) {
+    if (context.liquidGlass.enabled) {
+      final cs = Theme.of(context).colorScheme;
+      Widget content = Row(mainAxisSize: MainAxisSize.min, children: [
+        if (icon != null) ...[
+          Icon(icon, size: 18, color: cs.onSurface),
+          const SizedBox(width: 8),
+        ],
+        Text(label, style: TextStyle(color: cs.onSurface)),
+      ]);
+      if (onPressed == null) {
+        content = Opacity(opacity: 0.5, child: content);
+      }
+      return lg.GlassButton.custom(
+        onTap: onPressed ?? () {},
+        label: label,
+        style: lg.GlassButtonStyle.prominent,
+        quality: lg.GlassQuality.standard,
+        width: width,
+        height: height ?? 44,
+        child: content,
+      );
+    }
+    if (icon != null) {
+      return FilledButton.icon(
+        onPressed: onPressed,
+        icon: Icon(icon),
+        label: Text(label),
+      );
+    }
+    return FilledButton(onPressed: onPressed, child: Text(label));
+  }
+}
+
+/// 描边次按钮：玻璃模式用 GlassButton.custom（filled 玻璃），
+/// 其余主题原样 OutlinedButton / OutlinedButton.icon。
+class AppGlassOutlinedButton extends StatelessWidget {
+  const AppGlassOutlinedButton({
+    super.key,
+    required this.label,
+    this.icon,
+    this.onPressed,
+    this.width,
+    this.height,
+  });
+
+  final String label;
+  final IconData? icon;
+  final VoidCallback? onPressed;
+  final double? width;
+  final double? height;
+
+  @override
+  Widget build(BuildContext context) {
+    if (context.liquidGlass.enabled) {
+      final cs = Theme.of(context).colorScheme;
+      Widget content = Row(mainAxisSize: MainAxisSize.min, children: [
+        if (icon != null) ...[
+          Icon(icon, size: 18, color: cs.onSurface),
+          const SizedBox(width: 8),
+        ],
+        Text(label, style: TextStyle(color: cs.onSurface)),
+      ]);
+      if (onPressed == null) {
+        content = Opacity(opacity: 0.5, child: content);
+      }
+      return lg.GlassButton.custom(
+        onTap: onPressed ?? () {},
+        label: label,
+        style: lg.GlassButtonStyle.filled,
+        quality: lg.GlassQuality.standard,
+        width: width,
+        height: height ?? 44,
+        child: content,
+      );
+    }
+    if (icon != null) {
+      return OutlinedButton.icon(
+        onPressed: onPressed,
+        icon: Icon(icon),
+        label: Text(label),
+      );
+    }
+    return OutlinedButton(onPressed: onPressed, child: Text(label));
+  }
+}

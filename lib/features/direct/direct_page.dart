@@ -176,17 +176,10 @@ class _DirectPageState extends State<DirectPage> {
   Widget _numBtn(ColorScheme cs, String digit) {
     return SizedBox(
       height: 64,
-      child: FilledButton(
+      child: AppGlassFilledButton(
+        label: digit,
         onPressed: () => _press(digit),
-        style: FilledButton.styleFrom(
-          backgroundColor: cs.primaryContainer,
-          foregroundColor: cs.onPrimaryContainer,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-          ),
-          elevation: 0,
-        ),
-        child: Text(digit, style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w500)),
+        height: 64,
       ),
     );
   }
@@ -196,27 +189,15 @@ class _DirectPageState extends State<DirectPage> {
       child: SizedBox(
         height: 64,
         child: active
-            ? FilledButton(
+            ? AppGlassFilledButton(
+                label: label,
                 onPressed: onTap,
-                style: FilledButton.styleFrom(
-                  backgroundColor: cs.primary,
-                  foregroundColor: cs.onPrimary,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                ),
-                child: Text(label, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w600)),
+                height: 64,
               )
-            : OutlinedButton(
+            : AppGlassOutlinedButton(
+                label: label,
                 onPressed: onTap,
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: cs.onSurfaceVariant,
-                  side: BorderSide(color: cs.outlineVariant),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                ),
-                child: Text(label, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w500)),
+                height: 64,
               ),
       ),
     );
@@ -226,16 +207,11 @@ class _DirectPageState extends State<DirectPage> {
     return Expanded(
       child: SizedBox(
         height: 64,
-        child: OutlinedButton(
+        child: AppGlassOutlinedButton(
+          label: '',
+          icon: icon,
           onPressed: onTap,
-          style: OutlinedButton.styleFrom(
-            foregroundColor: cs.onSurfaceVariant,
-            side: BorderSide(color: cs.outlineVariant),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
-            ),
-          ),
-          child: Icon(icon, size: 24),
+          height: 64,
         ),
       ),
     );
@@ -244,29 +220,11 @@ class _DirectPageState extends State<DirectPage> {
   Widget _goBtn(ColorScheme cs) {
     return SizedBox(
       height: 64,
-      child: FilledButton(
+      child: AppGlassFilledButton(
+        label: 'GO',
+        icon: Icons.arrow_forward,
         onPressed: _go,
-        style: FilledButton.styleFrom(
-          backgroundColor: cs.primary,
-          foregroundColor: cs.onPrimary,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-          ),
-          elevation: 0,
-        ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            const Icon(Icons.arrow_forward, size: 22),
-            const SizedBox(width: 8),
-            Text('GO', style: TextStyle(
-              fontSize: 22,
-              fontWeight: FontWeight.w700,
-              color: cs.onPrimary,
-              letterSpacing: 2,
-            )),
-          ],
-        ),
+        height: 64,
       ),
     );
   }

@@ -29,7 +29,7 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
       body: ListView(
         padding: const EdgeInsets.only(bottom: 32),
         children: [
-          SwitchListTile(
+          AppGlassSwitchTile(
             title: const Text('启用 AI 功能'),
             subtitle: const Text('总开关:关闭后隐藏所有 AI 入口。应用不内置任何 AI 服务,密钥由你自行配置'),
             value: _s.masterEnabled,
@@ -128,7 +128,7 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
               onChangeEnd: (_) => _persist(),
             ),
           ),
-          SwitchListTile(
+          AppGlassSwitchTile(
             title: const Text('附带文档标题'),
             subtitle: const Text('在提示词的 {title} 占位符及上下文中注入当前文档标题'),
             value: _s.includeTitle,
@@ -572,8 +572,7 @@ class _ProviderEditPageState extends State<_ProviderEditPage> {
             ),
           ]),
           const SizedBox(height: 4),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
+          AppGlassSwitchTile(
             title: const Text('流式输出'),
             subtitle: const Text('边生成边显示;个别兼容端点不支持时可关闭'),
             value: _stream,
@@ -602,8 +601,7 @@ class _ProviderEditPageState extends State<_ProviderEditPage> {
                     '每行一条,格式 Key: Value\n例如 anthropic-beta: prompt-caching-2024-07-31',
                 border: OutlineInputBorder()),
           ),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
+          AppGlassSwitchTile(
             title: const Text('启用此供应商'),
             value: _enabled,
             onChanged: (v) => setState(() => _enabled = v),
@@ -715,8 +713,7 @@ class _FeatureEditPageState extends State<_FeatureEditPage> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
+          AppGlassSwitchTile(
             title: const Text('启用此功能'),
             subtitle: const Text('启用后显示在阅读页 AI 助手的快捷操作中'),
             value: _f.enabled,

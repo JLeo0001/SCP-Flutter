@@ -163,7 +163,7 @@ class _BackupPageState extends State<BackupPage> {
                       title: Text(label(k, _catName(k))),
                       onChanged: (v) => setSheet(() => sel[k] = v ?? false),
                     )),
-                SwitchListTile(
+                AppGlassSwitchTile(
                   dense: true,
                   value: _merge,
                   title: const Text('合并现有数据'),
@@ -174,7 +174,9 @@ class _BackupPageState extends State<BackupPage> {
                   padding: const EdgeInsets.fromLTRB(20, 8, 20, 4),
                   child: SizedBox(
                     width: double.infinity,
-                    child: FilledButton(
+                    child: AppGlassFilledButton(
+                      label: '开始恢复',
+                      height: 44,
                       onPressed: () {
                         final none = sel.values.every((v) => !v);
                         Navigator.pop(
@@ -192,7 +194,6 @@ class _BackupPageState extends State<BackupPage> {
                                 ),
                         );
                       },
-                      child: const Text('开始恢复'),
                     ),
                   ),
                 ),
@@ -262,7 +263,7 @@ class _BackupPageState extends State<BackupPage> {
                   color: cs.onSurface.withValues(alpha: 0.6))),
           const SizedBox(height: 4),
           GlassCard(
-            child: SwitchListTile(
+            child: AppGlassSwitchTile(
               value: _merge,
               title: const Text('恢复时合并现有数据'),
               subtitle: const Text('关=替换:备份内容覆盖现有同类数据'),

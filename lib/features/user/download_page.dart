@@ -289,9 +289,8 @@ class _DownloadPageState extends State<DownloadPage> {
                   ],
                   const SizedBox(height: 16),
                   // ═══ 优先离线开关 ═══
-                  SwitchListTile(
+                  AppGlassSwitchTile(
                     dense: true,
-                    contentPadding: EdgeInsets.zero,
                     title: const Text('联网时优先使用离线数据', style: TextStyle(fontSize: 14)),
                     subtitle: Text('开启后阅读文档优先加载离线内容，省流量加速',
                         style: TextStyle(fontSize: 11,
@@ -310,16 +309,16 @@ class _DownloadPageState extends State<DownloadPage> {
                     ])
                   else ...[
                     Row(children: [
-                      Expanded(child: FilledButton.icon(
+                      Expanded(child: AppGlassFilledButton(
+                        label: _offlineLoaded ? '更新离线库' : '下载离线库',
+                        icon: Icons.download,
                         onPressed: _downloadOfflineDb,
-                        icon: const Icon(Icons.download, size: 18),
-                        label: Text(_offlineLoaded ? '更新离线库' : '下载离线库'),
                       )),
                       const SizedBox(width: 12),
-                      Expanded(child: OutlinedButton.icon(
+                      Expanded(child: AppGlassOutlinedButton(
+                        label: '选择文件',
+                        icon: Icons.folder_open,
                         onPressed: _importOfflineDb,
-                        icon: const Icon(Icons.folder_open, size: 18),
-                        label: const Text('选择文件'),
                       )),
                     ]),
                     if (_offlineMsg.isNotEmpty) ...[

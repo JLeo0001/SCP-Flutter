@@ -25,11 +25,12 @@ class _SettingsPageState extends State<SettingsPage> {
       appBar: AppGlassAppBar(title: const Text('阅读设置')),
       body: ListView(
         children: [
-          SwitchListTile(
+          AppGlassSwitchTile(
             title: const Text('隐藏已读文档'),
             subtitle: const Text('在列表中隐藏已标记为已读的文档'),
             value: _hideFinished,
             onChanged: (v) {
+              PreferenceService.setHideFinished(v);
               setState(() => _hideFinished = v);
             },
           ),

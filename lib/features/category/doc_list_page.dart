@@ -255,7 +255,7 @@ class _DocListPageState extends State<DocListPage> {
                     children: [
                       Text(_error!, style: TextStyle(color: Colors.grey.shade600)),
                       const SizedBox(height: 16),
-                      ElevatedButton(onPressed: _loadList, child: const Text('重试')),
+                      AppGlassFilledButton(label: '重试', icon: Icons.refresh, onPressed: _loadList),
                     ],
                   ),
                 )
