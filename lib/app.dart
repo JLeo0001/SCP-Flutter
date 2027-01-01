@@ -167,28 +167,103 @@ class _ThemeApp extends StatelessWidget {
 
   ThemeData _buildThemeData(ColorScheme cs, Brightness brightness, bool glass) {
     if (glass) return buildLiquidGlassTheme(cs, brightness);
+    final dark = brightness == Brightness.dark;
+    // HIG 布局令牌：系统分组背景 + 次级分组表面 + 细分隔线
+    final groupedBg = HIG.groupedBg(brightness);
+    final groupedCard = HIG.groupedCard(brightness);
+    final separator = HIG.separator(brightness);
+    // iOS 字阶（SF Pro 尺度）映射到 Material TextTheme
+    final baseText = ThemeData(brightness: brightness).textTheme;
+    final higText = baseText.copyWith(
+      displayLarge: baseText.displayLarge?.copyWith(fontSize: HIG.largeTitle, fontWeight: FontWeight.w700, letterSpacing: 0.37),
+      displayMedium: baseText.displayMedium?.copyWith(fontSize: HIG.title1, fontWeight: FontWeight.w700, letterSpacing: 0.36),
+      displaySmall: baseText.displaySmall?.copyWith(fontSize: HIG.title2, fontWeight: FontWeight.w700, letterSpacing: 0.35),
+      headlineLarge: baseText.headlineLarge?.copyWith(fontSize: HIG.title2, fontWeight: FontWeight.w700),
+      headlineMedium: baseText.headlineMedium?.copyWith(fontSize: HIG.title3, fontWeight: FontWeight.w600),
+      headlineSmall: baseText.headlineSmall?.copyWith(fontSize: HIG.headline, fontWeight: FontWeight.w600),
+      titleLarge: baseText.titleLarge?.copyWith(fontSize: HIG.headline, fontWeight: FontWeight.w600),
+      titleMedium: baseText.titleMedium?.copyWith(fontSize: HIG.callout, fontWeight: FontWeight.w600),
+      titleSmall: baseText.titleSmall?.copyWith(fontSize: HIG.subhead, fontWeight: FontWeight.w600),
+      bodyLarge: baseText.bodyLarge?.copyWith(fontSize: HIG.body),
+      bodyMedium: baseText.bodyMedium?.copyWith(fontSize: HIG.callout),
+      bodySmall: baseText.bodySmall?.copyWith(fontSize: HIG.footnote),
+      labelLarge: baseText.labelLarge?.copyWith(fontSize: HIG.subhead, fontWeight: FontWeight.w600),
+      labelMedium: baseText.labelMedium?.copyWith(fontSize: HIG.caption1),
+      labelSmall: baseText.labelSmall?.copyWith(fontSize: HIG.caption2),
+    ).apply(bodyColor: cs.onSurface, displayColor: cs.onSurface);
     return ThemeData(
       useMaterial3: true,
       colorScheme: cs,
+      textTheme: higText,
       pageTransitionsTheme: appPageTransitionsTheme,
-      scaffoldBackgroundColor: cs.surface,
+      scaffoldBackgroundColor: groupedBg,
       appBarTheme: AppBarTheme(
         centerTitle: true, elevation: 0,
-        backgroundColor: brightness == Brightness.dark ? cs.surface : cs.primary,
-        foregroundColor: brightness == Brightness.dark ? cs.onSurface : cs.onPrimary,
+        // HIG: 控件与内容区分，导航栏融入分组背景，滚动时轻微提亮
+        backgroundColor: groupedBg,
+        foregroundColor: cs.onSurface,
         scrolledUnderElevation: 1,
+        titleTextStyle: higText.headlineSmall,
       ),
       bottomNavigationBarTheme: BottomNavigationBarThemeData(
-        backgroundColor: cs.surface, selectedItemColor: cs.primary,
+        backgroundColor: groupedBg, selectedItemColor: cs.primary,
         unselectedItemColor: cs.onSurfaceVariant, type: BottomNavigationBarType.fixed,
       ),
       cardTheme: CardThemeData(
-        elevation: 1,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        // HIG 分组列表：平面次级表面卡、连续圆角、无边框阴影
+        elevation: 0,
+        color: groupedCard,
+        margin: const EdgeInsets.symmetric(horizontal: HIG.marginH, vertical: 4),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(HIG.cardRadius)),
+      ),
+      listTileTheme: ListTileThemeData(
+        contentPadding: const EdgeInsets.symmetric(horizontal: HIG.marginH),
+        iconColor: cs.onSurfaceVariant,
+        titleTextStyle: TextStyle(fontSize: HIG.subhead, fontWeight: FontWeight.w400, color: cs.onSurface),
+        subtitleTextStyle: TextStyle(fontSize: HIG.footnote, color: cs.onSurfaceVariant),
+        dense: false,
+      ),
+      dialogTheme: DialogThemeData(
+        backgroundColor: groupedCard,
+        elevation: 0,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(HIG.dialogRadius)),
+        titleTextStyle: TextStyle(fontSize: HIG.headline, fontWeight: FontWeight.w600, color: cs.onSurface),
+        contentTextStyle: TextStyle(fontSize: HIG.subhead, color: cs.onSurface),
+      ),
+      snackBarTheme: SnackBarThemeData(
+        behavior: SnackBarBehavior.floating,
+        backgroundColor: dark ? const Color(0xFF2C2C2E) : const Color(0xFF1D1D1F),
+        contentTextStyle: TextStyle(fontSize: HIG.subhead, color: Colors.white),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(HIG.cardRadius)),
+      ),
+      bottomSheetTheme: BottomSheetThemeData(
+        backgroundColor: groupedCard,
+        showDragHandle: false,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(HIG.sheetRadius)),
+        ),
+      ),
+      dividerTheme: DividerThemeData(
+        color: separator, thickness: 0.5, space: 0.5,
       ),
       tabBarTheme: TabBarThemeData(
-        labelColor: cs.onPrimary, unselectedLabelColor: cs.onPrimary.withOpacity(0.6),
-        indicatorColor: cs.onPrimary,
+        labelColor: cs.primary, unselectedLabelColor: cs.onSurfaceVariant,
+        indicatorColor: cs.primary,
+        dividerColor: separator,
+      ),
+      radioTheme: RadioThemeData(fillColor: WidgetStateProperty.resolveWith((states) =>
+          states.contains(WidgetState.selected) ? cs.primary : cs.onSurfaceVariant)),
+      checkboxTheme: CheckboxThemeData(
+        fillColor: WidgetStateProperty.resolveWith((states) =>
+            states.contains(WidgetState.selected) ? cs.primary : Colors.transparent),
+        side: BorderSide(color: cs.onSurfaceVariant, width: 1.5),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(5)),
+      ),
+      switchTheme: SwitchThemeData(
+        thumbColor: WidgetStateProperty.resolveWith((states) =>
+            states.contains(WidgetState.selected) ? Colors.white : Colors.white),
+        trackColor: WidgetStateProperty.resolveWith((states) =>
+            states.contains(WidgetState.selected) ? cs.primary : cs.onSurfaceVariant.withValues(alpha: 0.3)),
       ),
     );
   }

@@ -1,3 +1,4 @@
+import 'package:flutter/material.dart' show Color, Brightness;
 import '../services/preference_service.dart';
 
 /// 外观模式（明暗）：跟随系统 / 日间 / 夜间
@@ -76,4 +77,62 @@ class AppTheme {
 
   static String get styleLabel =>
       isLiquidGlass ? '液态玻璃' : '默认主题';
+}
+
+// ═══════════════════════════════════════════════════════════
+//  HIG 布局设计令牌（参考 Apple Human Interface Guidelines — Layout）
+//  核心原则：视觉层级（重要内容靠上/靠前）、对齐便于扫视、
+//  分组表达关联（负空间/容器/分隔线）、渐进披露、控件与内容区分、
+//  适应性（安全区/字号缩放）、8pt 网格与 44pt 最小触控行高。
+// ═══════════════════════════════════════════════════════════
+
+/// iOS/HIG 布局度量令牌：页边距、组间距、分组卡圆角、最小行高、字阶。
+class HIG {
+  // ── 间距（8pt 网格）──
+  /// 屏幕左右边距（iOS 标准内容边距）
+  static const double marginH = 16;
+  /// 分组列表段间距（inset grouped section spacing）
+  static const double groupSpacing = 14;
+  /// 组内行与分隔线的最小间奏
+  static const double rowSpacing = 8;
+
+  // ── 尺寸 ──
+  /// 最小可触控行高（HIG: 44pt）
+  static const double minRowHeight = 44;
+  /// 分组卡连续圆角（iOS inset grouped ≈ 10）
+  static const double cardRadius = 12;
+  /// 弹层/警示框圆角（iOS alert ≈ 14, sheet ≈ 16+）
+  static const double dialogRadius = 14;
+  static const double sheetRadius = 18;
+
+  // ── iOS 系统分组背景色 ──
+  /// systemGroupedBackground
+  static const Color groupedBgLight = Color(0xFFF2F2F7);
+  static const Color groupedBgDark = Color(0xFF000000);
+  /// secondarySystemGroupedBackground（分组卡表面）
+  static const Color groupedCardLight = Color(0xFFFFFFFF);
+  static const Color groupedCardDark = Color(0xFF1C1C1E);
+  /// separator
+  static const Color separatorLight = Color(0x4A3C3C43); // 29% 不透明
+  static const Color separatorDark = Color(0xA6545458);  // 65% 不透明
+
+  static Color groupedBg(Brightness b) =>
+      b == Brightness.dark ? groupedBgDark : groupedBgLight;
+  static Color groupedCard(Brightness b) =>
+      b == Brightness.dark ? groupedCardDark : groupedCardLight;
+  static Color separator(Brightness b) =>
+      b == Brightness.dark ? separatorDark : separatorLight;
+
+  // ── iOS 字阶（SF Pro 尺度，pt）──
+  static const double largeTitle = 34; // w700
+  static const double title1 = 28;     // w700
+  static const double title2 = 22;     // w700
+  static const double title3 = 20;     // w600
+  static const double headline = 17;   // w600
+  static const double body = 17;       // w400
+  static const double callout = 16;    // w400
+  static const double subhead = 15;    // w400
+  static const double footnote = 13;   // w400
+  static const double caption1 = 12;   // w400
+  static const double caption2 = 11;   // w400
 }

@@ -765,7 +765,7 @@ class GlassCard extends StatelessWidget {
       return Card(
         margin: margin,
         color: color,
-        elevation: elevation ?? 1,
+        elevation: elevation,
         shape: shape,
         child: child,
       );
