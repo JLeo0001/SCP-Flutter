@@ -4,7 +4,6 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart' as lg;
 import 'core/theme/app_theme.dart';
 import 'core/theme/liquid_glass.dart';
 import 'core/theme/shadcn_shell.dart';
-import 'core/theme/stunning_shell.dart';
 import 'core/backend/backend_service.dart';
 import 'core/utils/route_observer.dart';
 import 'features/home/home_page.dart';
@@ -120,15 +119,7 @@ class _ThemeApp extends StatelessWidget {
       },
       themeAnimationDuration: const Duration(milliseconds: 500),
       themeAnimationCurve: Curves.easeInOut,
-      home: AppTheme.isStunning
-          ? AppStunningHomeShell(
-              currentIndex: currentIndex,
-              onTabChange: onTabChange,
-              pages: pages,
-            )
-          : glass
-              ? _buildGlassHome(context)
-              : _buildHome(),
+      home: glass ? _buildGlassHome(context) : _buildHome(),
     );
   }
 
@@ -175,7 +166,6 @@ class _ThemeApp extends StatelessWidget {
   }
 
   ThemeData _buildThemeData(ColorScheme cs, Brightness brightness, bool glass) {
-    if (AppTheme.isStunning) return buildStunningTheme(cs, brightness);
     if (glass) return buildLiquidGlassTheme(cs, brightness);
     return ThemeData(
       useMaterial3: true,

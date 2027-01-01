@@ -3,8 +3,6 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'shadcn_shell.dart';
-import 'app_theme.dart';
-import 'stunning_shell.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart' as lg;
 
 /// Liquid Glass UI 的 Flutter 版实现。
@@ -1184,9 +1182,6 @@ class AppGlassSwitch extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (AppTheme.isStunning) {
-      return AppStunningSwitch(value: value, onChanged: onChanged);
-    }
     if (!context.liquidGlass.enabled) {
       return Switch(value: value, onChanged: onChanged);
     }
@@ -1221,12 +1216,6 @@ class AppGlassSlider extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (AppTheme.isStunning) {
-      return AppStunningSlider(
-        value: value, onChanged: onChanged, min: min, max: max,
-        divisions: divisions, label: label, onChangeEnd: onChangeEnd,
-      );
-    }
     if (!context.liquidGlass.enabled) {
       return Slider(
         value: value,
@@ -1260,9 +1249,6 @@ class AppGlassCheckbox extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (AppTheme.isStunning) {
-      return AppStunningCheckbox(value: value, onChanged: onChanged);
-    }
     if (!context.liquidGlass.enabled) {
       return Checkbox(value: value, onChanged: onChanged);
     }
@@ -1324,15 +1310,6 @@ class AppGlassAppBar extends StatelessWidget implements PreferredSizeWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (AppTheme.isStunning) {
-      return AppStunningAppBar(
-        title: title, leading: leading, actions: actions,
-        automaticallyImplyLeading: automaticallyImplyLeading,
-        bottom: bottom, centerTitle: centerTitle,
-        backgroundColor: backgroundColor, foregroundColor: foregroundColor,
-        elevation: elevation, toolbarHeight: toolbarHeight,
-      );
-    }
     if (!context.liquidGlass.enabled) {
       return AppBar(
         title: title,
@@ -1399,16 +1376,6 @@ class AppGlassTextField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (AppTheme.isStunning) {
-      return AppStunningTextField(
-        controller: controller, focusNode: focusNode, enabled: enabled,
-        obscureText: obscureText, keyboardType: keyboardType,
-        textInputAction: textInputAction, maxLines: maxLines, minLines: minLines,
-        expands: expands, autofocus: autofocus, onChanged: onChanged,
-        onSubmitted: onSubmitted, style: style, cursorColor: cursorColor,
-        textAlignVertical: textAlignVertical, decoration: decoration,
-      );
-    }
     if (!context.liquidGlass.enabled) {
       return TextField(
         controller: controller,
@@ -1486,9 +1453,6 @@ class AppGlassAlertDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (AppTheme.isStunning) {
-      return AppStunningAlertDialog(title: title, content: content, actions: actions);
-    }
     if (!context.liquidGlass.enabled) {
       return AlertDialog(title: title, content: content, actions: actions);
     }
@@ -1567,13 +1531,6 @@ class AppGlassListTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (AppTheme.isStunning) {
-      return AppStunningListTile(
-        leading: leading, title: title, subtitle: subtitle, trailing: trailing,
-        onTap: onTap, onLongPress: onLongPress, contentPadding: contentPadding,
-        dense: dense, selected: selected, shape: shape, visualDensity: visualDensity,
-      );
-    }
     if (!context.liquidGlass.enabled) {
       return ListTile(
         leading: leading,
@@ -1625,12 +1582,6 @@ class AppGlassIconButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (AppTheme.isStunning) {
-      return AppStunningIconButton(
-        icon: icon, onPressed: onPressed, tooltip: tooltip,
-        constraints: constraints, padding: padding, visualDensity: visualDensity,
-      );
-    }
     if (!context.liquidGlass.enabled) {
       return IconButton(
         icon: icon,
@@ -1666,11 +1617,6 @@ class AppGlassCircularProgressIndicator extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (AppTheme.isStunning) {
-      return AppStunningCircularProgressIndicator(
-        value: value, color: color, strokeWidth: strokeWidth,
-      );
-    }
     if (!context.liquidGlass.enabled) {
       return CircularProgressIndicator(
         value: value,
@@ -1696,9 +1642,6 @@ class AppGlassLinearProgressIndicator extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (AppTheme.isStunning) {
-      return AppStunningLinearProgressIndicator(value: value);
-    }
     if (!context.liquidGlass.enabled) {
       return LinearProgressIndicator(value: value);
     }
@@ -1738,13 +1681,6 @@ class AppGlassActionChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final text = _chipLabelText(label);
-    if (AppTheme.isStunning) {
-      return AppStunningActionChip(
-        label: label, avatar: avatar, backgroundColor: backgroundColor,
-        labelStyle: labelStyle, onPressed: onPressed, side: side,
-        visualDensity: visualDensity,
-      );
-    }
     if (!context.liquidGlass.enabled || text == null) {
       return ActionChip(
         label: label,
@@ -1787,12 +1723,6 @@ class AppGlassChoiceChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final text = _chipLabelText(label);
-    if (AppTheme.isStunning) {
-      return AppStunningChoiceChip(
-        label: label, avatar: avatar, selected: selected,
-        onSelected: onSelected, selectedColor: selectedColor,
-      );
-    }
     if (!context.liquidGlass.enabled || text == null) {
       return ChoiceChip(
         label: label,
@@ -1831,9 +1761,6 @@ class AppGlassTabBar extends StatelessWidget implements PreferredSizeWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (AppTheme.isStunning) {
-      return AppStunningTabBar(controller: controller, isScrollable: isScrollable, tabs: tabs);
-    }
     if (!context.liquidGlass.enabled) {
       return TabBar(
         controller: controller,
@@ -1868,13 +1795,6 @@ Future<T?> showAppGlassBottomSheet<T>({
   Color? backgroundColor,
 }) {
   final glass = context.liquidGlass.enabled;
-  if (AppTheme.isStunning) {
-    return showAppStunningBottomSheet<T>(
-      context: context, builder: builder, isScrollControlled: isScrollControlled,
-      shape: shape, showDragHandle: showDragHandle, constraints: constraints,
-      backgroundColor: backgroundColor,
-    );
-  }
   if (!glass) {
     return showModalBottomSheet<T>(
       context: context,

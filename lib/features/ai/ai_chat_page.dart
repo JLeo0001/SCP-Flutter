@@ -10,7 +10,6 @@ import '../../core/ai/ai_models.dart';
 import '../../core/ai/ai_service.dart';
 import '../../core/ai/article_text.dart';
 import '../../core/theme/liquid_glass.dart';
-import '../../core/theme/stunning_shell.dart';
 
 /// AI 助手对话页 —— 快捷功能 + 自由对话,流式输出
 ///
@@ -440,7 +439,7 @@ class _AiChatPageState extends State<AiChatPage> {
 
   void _snack(String m) {
     if (!mounted) return;
-    showAppToast(context, m);
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m), behavior: SnackBarBehavior.floating));
   }
 
   void _copy(String text) {

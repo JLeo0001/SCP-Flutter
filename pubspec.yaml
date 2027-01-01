@@ -37,8 +37,6 @@ dependencies:
   liquid_glass_widgets: ^1.35.0
   # shadcn 风格组件库（需 Flutter >= 3.47 / Dart >= 3.11）
   shadcn_ui: ^0.61.2
-  # Stunning UI 玻璃拟态组件库（需 Flutter >= 3.41，仅依赖 material_color_utilities）
-  stunning_ui: ^2.0.0
   # Material 动效库（FadeThrough / SharedAxis 等，需 Dart ^3.12 / Flutter >= 3.44）
   animations: ^3.0.0
   # 权限申请

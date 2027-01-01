@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import '../../core/services/database_helper.dart';
 import '../../core/models/draft_model.dart';
 import '../../core/theme/liquid_glass.dart';
-import '../../core/theme/stunning_shell.dart';
 
 /// 草稿编辑页 — 增强版（自动保存 + 字数统计 + 未保存提示）
 class DraftEditPage extends StatefulWidget {
@@ -168,7 +167,7 @@ class _DraftEditPageState extends State<DraftEditPage> {
   }
 
   void _snack(String msg) {
-    showAppToast(context, msg);
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
   }
 
   @override

@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import '../../core/ai/ai_models.dart';
 import '../../core/ai/ai_service.dart';
 import '../../core/theme/liquid_glass.dart';
-import '../../core/theme/stunning_shell.dart';
 
 /// AI 设置主页 —— 总开关 / 供应商 / 功能 / 阅读上下文
 class AiSettingsPage extends StatefulWidget {
@@ -416,7 +415,7 @@ class _ProviderEditPageState extends State<_ProviderEditPage> {
   }
 
   void _err(String msg) {
-    showAppToast(context, msg);
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
   }
 
   Future<void> _save() async {
@@ -680,7 +679,8 @@ class _FeatureEditPageState extends State<_FeatureEditPage> {
   void _save() {
     final f = _f;
     if (_f.enabled && widget.settings.resolveFeatureProvider(f) == null) {
-      showAppToast(context, '当前没有可用的供应商,请先在供应商中配置');
+      ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('当前没有可用的供应商,请先在供应商中配置')));
       return;
     }
     f.name = _name.text.trim().isEmpty ? f.id : _name.text.trim();

@@ -3,7 +3,6 @@ import '../../core/services/database_helper.dart';
 import '../../core/models/draft_model.dart';
 import 'draft_edit_page.dart';
 import '../../core/theme/liquid_glass.dart';
-import '../../core/theme/stunning_shell.dart';
 
 /// 草稿列表页 — 增强版
 class DraftListPage extends StatefulWidget {
@@ -163,7 +162,7 @@ class _DraftListPageState extends State<DraftListPage> {
   }
 
   void _snack(String msg) {
-    showAppToast(context, msg);
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
   }
 
   @override

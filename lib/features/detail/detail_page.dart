@@ -22,7 +22,6 @@ import '../user/favorite_list_page.dart';
 import 'reading_settings.dart';
 import 'selection_menu.dart';
 import '../../core/theme/liquid_glass.dart';
-import '../../core/theme/stunning_shell.dart';
 
 /// 详情页 — WebView 渲染 + 完整阅读功能
 class DetailPage extends StatefulWidget {
@@ -191,9 +190,11 @@ class _DetailPageState extends State<DetailPage> with WidgetsBindingObserver, Ro
     } catch (e) {
       if (mounted) setState(() => _loading = false);
       if (mounted) {
-        showAppToast(context, e is OfflinePageNotAvailableException
-            ? '该页面不在离线数据库中'
-            : '加载失败: $e');
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(e is OfflinePageNotAvailableException
+              ? '该页面不在离线数据库中'
+              : '加载失败: $e')),
+        );
       }
     }
     _isLiked = await DatabaseHelper.isLiked(_cleanLink);
@@ -1355,16 +1356,11 @@ $content
     Clipboard.setData(ClipboardData(text: '${SCPConstants.scpSiteUrl}/${widget.link}'));
     _snack('链接已复制');
   }
-  void _snack(String m, {SnackBarAction? action}) {
-    if (action != null) {
+  void _snack(String m, {SnackBarAction? action}) =>
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: Text(m),
         action: action,
       ));
-      return;
-    }
-    showAppToast(context, m);
-  }
 
   // ═══ 框选菜单 ═══
 
