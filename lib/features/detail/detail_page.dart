@@ -874,26 +874,41 @@ function _initReader(){
   window.addEventListener('resize',updateRuler);
   updateRuler();
 
-  // ── 目录 (TOC)：采集 h1-h3 标题，赋 id，供跳转与当前章节高亮 ──
+  // ── 目录 (TOC)：采集 h1-h3 标题，赋唯一 id 并保存元素引用，供跳转与当前章节高亮 ──
   var _tocHeads = [];
+  var _tocMap = {};
+  window.__tocMap = _tocMap;
   function measureToc(){
     for(var i=0;i<_tocHeads.length;i++){
-      var el=document.getElementById(_tocHeads[i].id);
-      if(el){ var r=el.getBoundingClientRect(); _tocHeads[i].top=r.top+window.scrollY; }
+      var el=_tocHeads[i].el || document.getElementById(_tocHeads[i].id);
+      if(el && el.getClientRects().length>0){
+        var r=el.getBoundingClientRect();
+        _tocHeads[i].top=r.top+window.scrollY;
+        _tocHeads[i].visible=true;
+      }else{
+        _tocHeads[i].visible=false;
+      }
     }
   }
   function buildToc(){
     var hs = document.querySelectorAll('h1,h2,h3');
     if(!hs||!hs.length)return;
-    var seen={}, items=[];
+    _tocHeads = [];
+    _tocMap = {};
+    window.__tocMap = _tocMap;
+    var items=[];
     for(var i=0;i<hs.length;i++){
       var h=hs[i], txt=(h.textContent||'').trim();
       if(h.closest('#u-credit-view,#u-credit-otherwise')) continue;
       if(!txt || txt.length>120) continue;
-      if(!h.id) h.id='_toc_'+i;
-      if(seen[h.id])continue; seen[h.id]=1;
-      _tocHeads.push({id:h.id, top:0});
-      items.push({lvl:parseInt(h.tagName.substring(1)), text:txt, id:h.id});
+      var id = h.id;
+      if(!id || _tocMap[id] || document.getElementById(id)!==h){
+        id = '_toc_'+i;
+        if(!h.id) h.id = id;
+      }
+      _tocMap[id] = h;
+      _tocHeads.push({id:id, el:h, top:0, visible:false});
+      items.push({lvl:parseInt(h.tagName.substring(1)), text:txt, id:id});
     }
     if(items.length){ _post({t:'toc', items:items}); }
     measureToc();
@@ -902,10 +917,15 @@ function _initReader(){
   var tocActive = -1;
   function updateTocActive(){
     if(!_tocHeads.length)return;
-    var y = window.scrollY + window.innerHeight*0.28, idx = -1;
-    for(var i=0;i<_tocHeads.length;i++){ if(_tocHeads[i].top<=y) idx=i; else break; }
+    var padTop = parseFloat(getComputedStyle(document.body).paddingTop) || 12;
+    var y = window.scrollY + Math.max(window.innerHeight*0.28, padTop+24), idx = -1;
+    for(var i=0;i<_tocHeads.length;i++){
+      if(!_tocHeads[i].visible) continue;
+      if(_tocHeads[i].top<=y) idx=i;
+    }
     if(idx!==tocActive){ tocActive=idx; _post({t:'tocActive', idx:idx}); }
   }
+  window.__remeasureToc = function(){ measureToc(); updateTocActive(); };
   // ── Wikidot TabView (.yui-navset) 初始化（兼容嵌套标签页，不依赖外部 YUI 脚本）──
   [].slice.call(document.querySelectorAll('.yui-navset')).forEach(function(box){
     var nav=null, content=null;
@@ -997,12 +1017,88 @@ function __autoStop(){
 document.addEventListener('touchstart',function(){
   if(_auto.on)_post({t:'auto_touch'});
 },{passive:true});
-// ── 目录跳转（供 Flutter 侧调用）：目标前留 12px 避让顶部进度条 ──
+// ── 展开包裹目标标题的折叠块 / 标签页 / details，避免隐藏元素 getBoundingClientRect().top 为 0 导致跳转失效 ──
+function _revealForToc(el){
+  var changed = false;
+  var cur = el;
+  while(cur && cur !== document.body && cur !== document.documentElement){
+    if(cur.classList){
+      if(cur.classList.contains('collapsible-block-unfolded')){
+        var cb = cur.closest('.collapsible-block');
+        if(cb){
+          var cf = cb.querySelector('.collapsible-block-folded');
+          if(cf) cf.style.display='none';
+        }
+        if(cur.style.display!=='block'){ cur.style.display='block'; changed=true; }
+      }
+      if(cur.classList.contains('foldable-block-unfolded')){
+        var fb = cur.closest('.foldable-block');
+        if(fb){
+          var ff = fb.querySelector('.foldable-block-folded');
+          if(ff) ff.style.display='none';
+        }
+        if(cur.style.display!=='block'){ cur.style.display='block'; changed=true; }
+      }
+    }
+    var p = cur.parentElement;
+    if(p && p.classList && p.classList.contains('yui-content') && cur.tagName==='DIV'){
+      var box = p.parentElement;
+      if(box && box.classList && box.classList.contains('yui-navset')){
+        var nav = null;
+        for(var ni=0;ni<box.children.length;ni++){
+          if(box.children[ni].classList && box.children[ni].classList.contains('yui-nav')){
+            nav = box.children[ni]; break;
+          }
+        }
+        if(nav){
+          var tabs=[].slice.call(nav.children).filter(function(n){ return n.tagName==='LI'; });
+          var panes=[].slice.call(p.children).filter(function(n){ return n.tagName==='DIV'; });
+          var tidx = panes.indexOf(cur);
+          if(tidx>=0 && !cur.classList.contains('_tab-active')){
+            tabs.forEach(function(t,k){ t.classList.toggle('selected', k===tidx); });
+            panes.forEach(function(pn,k){
+              pn.style.display='';
+              pn.classList.toggle('_tab-active', k===tidx);
+            });
+            changed = true;
+          }
+        }
+      }
+    }
+    if(cur.tagName==='DETAILS' && !cur.open){
+      cur.open = true;
+      changed = true;
+    }
+    if(cur.style && cur.style.display==='none' &&
+       (!cur.classList || (!cur.classList.contains('collapsible-block-folded') &&
+         !cur.classList.contains('foldable-block-folded') &&
+         cur.id!=='u-credit-view' && cur.id!=='u-credit-otherwise'))){
+      cur.style.display='block';
+      changed = true;
+    }
+    cur = cur.parentElement;
+  }
+  return changed;
+}
+// ── 目录跳转（供 Flutter 侧与页内锚点调用）：先展开隐藏容器，再避让顶部悬浮栏平滑滚动 ──
 window.__tocGo=function(id){
-  var el=document.getElementById(id);
+  var el=(window.__tocMap && window.__tocMap[id]) || document.getElementById(id);
   if(!el)return;
-  var y=el.getBoundingClientRect().top+window.scrollY-12;
-  window.scrollTo({top:y<0?0:y,behavior:'smooth'});
+  var revealed = _revealForToc(el);
+  if(revealed && window.__remeasureToc) window.__remeasureToc();
+  var scrollToEl = function(){
+    if(el.getClientRects().length===0) return;
+    var padTop = parseFloat(getComputedStyle(document.body).paddingTop) || 12;
+    var offset = Math.max(12, padTop);
+    var y = el.getBoundingClientRect().top + window.scrollY - offset;
+    window.scrollTo({top: y<0?0:y, behavior:'smooth'});
+    if(window.__remeasureToc) setTimeout(window.__remeasureToc, 260);
+  };
+  if(revealed){
+    requestAnimationFrame(scrollToEl);
+  }else{
+    scrollToEl();
+  }
 };
 // ── 点击事件 ──
 document.addEventListener('click',function(e){
@@ -1028,19 +1124,19 @@ document.addEventListener('click',function(e){
   // collapsible blocks
   var f=e.target.closest('.collapsible-block-folded');
   if(f){var b=f.closest('.collapsible-block');var u=b.querySelector('.collapsible-block-unfolded');
-  f.style.display='none';u.style.display='block';return;}
+  f.style.display='none';u.style.display='block';if(window.__remeasureToc)setTimeout(window.__remeasureToc,60);return;}
   var uc=e.target.closest('.collapsible-block-unfolded-link');
   if(uc){var b=uc.closest('.collapsible-block');var f2=b.querySelector('.collapsible-block-folded');
   var un=b.querySelector('.collapsible-block-unfolded');
-  un.style.display='none';f2.style.display='block';return;}
+  un.style.display='none';f2.style.display='block';if(window.__remeasureToc)setTimeout(window.__remeasureToc,60);return;}
   // foldable blocks
   var ff=e.target.closest('.foldable-block-folded');
   if(ff){var fb=ff.closest('.foldable-block');var fu=fb.querySelector('.foldable-block-unfolded');
-  ff.style.display='none';fu.style.display='block';return;}
+  ff.style.display='none';fu.style.display='block';if(window.__remeasureToc)setTimeout(window.__remeasureToc,60);return;}
   var fu=e.target.closest('.foldable-block-unfolded-link');
   if(fu){var fb=fu.closest('.foldable-block');var ff2=fb.querySelector('.foldable-block-folded');
   var fu2=fb.querySelector('.foldable-block-unfolded');
-  fu2.style.display='none';ff2.style.display='block';return;}
+  fu2.style.display='none';ff2.style.display='block';if(window.__remeasureToc)setTimeout(window.__remeasureToc,60);return;}
   // ── Wikidot TabView (.yui-navset) 标签点击切换 ──
   var tabLi = e.target.closest('.yui-nav > li');
   if(tabLi){
@@ -1064,6 +1160,7 @@ document.addEventListener('click',function(e){
             p.style.display='';
             p.classList.toggle('_tab-active', k===idx);
           });
+          if(window.__remeasureToc) setTimeout(window.__remeasureToc, 60);
         }
       }
       return;
@@ -1122,6 +1219,20 @@ document.addEventListener('click',function(e){
       pop.style.visibility='visible';\n    requestAnimationFrame(function(){pop.className='_fnpop show';});
     }
     return;
+  }
+  // 页内锚点跳转（如 Wikidot 内嵌 #toc 链接）
+  var anchor=e.target.closest('a[href^="#"]');
+  if(anchor){
+    var ah=anchor.getAttribute('href')||'';
+    if(ah.length>1 && ah!=='#u-credit-view' && ah!=='#u-credit-otherwise'){
+      var aid=ah.substring(1);
+      try{ aid=decodeURIComponent(aid); }catch(_){}
+      if((window.__tocMap && window.__tocMap[aid]) || document.getElementById(aid)){
+        e.preventDefault(); e.stopPropagation();
+        window.__tocGo(aid);
+        return;
+      }
+    }
   }
   // 点击其他地方关闭脚注弹窗
   var p=document.getElementById('_fnpop');
