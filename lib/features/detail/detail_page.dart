@@ -1384,29 +1384,45 @@ $content
   }
 
   List<SelectionAction> _selectionQuick() {
-    final feats =
-        AiSettingsStore.loadSync().effectiveFeatures().map((f) => f.id).toSet();
+    final ai = AiSettingsStore.loadSync();
+    final feats = ai.effectiveFeatures().map((f) => f.id).toSet();
+    final hasAiFeat = feats.contains('translate') || feats.contains('explain');
     return [
-      const SelectionAction('copy', '复制', Icons.copy),
-      const SelectionAction('favorite', '自由收藏', Icons.bookmark_add),
+      const SelectionAction('copy', '复制', Icons.copy_rounded),
+      const SelectionAction('favorite', '自由收藏', Icons.bookmark_add_outlined,
+          shortLabel: '收藏'),
       if (feats.contains('translate'))
-        const SelectionAction('ai_translate', 'AI 翻译', Icons.g_translate),
+        const SelectionAction('ai_translate', 'AI 翻译', Icons.translate_rounded,
+            shortLabel: '翻译', highlight: true),
       if (feats.contains('explain'))
-        const SelectionAction('ai_explain', 'AI 解释', Icons.auto_awesome),
-      const SelectionAction('app_search', '应用内搜索', Icons.search),
+        const SelectionAction('ai_explain', 'AI 解释', Icons.auto_awesome_rounded,
+            shortLabel: '解释', highlight: true),
+      if (!hasAiFeat && AiSettingsStore.available(ai))
+        const SelectionAction('ai_ask', '问 AI', Icons.auto_awesome_rounded,
+            shortLabel: '问AI', highlight: true),
+      const SelectionAction('app_search', '应用内搜索', Icons.search_rounded,
+          shortLabel: '搜索'),
     ];
   }
 
   List<SelectionAction> _selectionItems() {
+    final ai = AiSettingsStore.loadSync();
+    final feats = ai.effectiveFeatures().map((f) => f.id).toSet();
+    final hasAiFeat = feats.contains('translate') || feats.contains('explain');
     final q = (_sel?.text ?? '')
         .trim()
         .replaceAll(RegExp(r'\s+'), ' ');
     final short = q.length <= 12 ? q : '${q.substring(0, 12)}…';
     return [
-      SelectionAction('site_search', '站内搜索「$short」', Icons.travel_explore),
-      SelectionAction('web_search', '网页搜索「$short」', Icons.language),
-      const SelectionAction('t2s', '转为简体并复制', Icons.spellcheck),
-      const SelectionAction('s2t', '转为繁体并复制', Icons.abc),
+      const SelectionAction('copy_quote', '带出处引用复制', Icons.format_quote_rounded),
+      if (hasAiFeat && AiSettingsStore.available(ai))
+        const SelectionAction('ai_ask', '针对选段向 AI 提问',
+            Icons.chat_bubble_outline_rounded,
+            highlight: true),
+      SelectionAction('site_search', '站内搜索「$short」', Icons.travel_explore_rounded),
+      SelectionAction('web_search', '网页搜索「$short」', Icons.language_rounded),
+      const SelectionAction('t2s', '转为简体并复制', Icons.spellcheck_rounded),
+      const SelectionAction('s2t', '转为繁体并复制', Icons.abc_rounded),
     ];
   }
 
@@ -1417,6 +1433,10 @@ $content
       case 'copy':
         await Clipboard.setData(ClipboardData(text: text));
         _snack('已复制选段');
+      case 'copy_quote':
+        await Clipboard.setData(
+            ClipboardData(text: '「${text.trim()}」\n—— ${widget.title}'));
+        _snack('已复制引用选段');
       case 'app_search':
         if (!mounted) return;
         Navigator.push(context,
@@ -1452,6 +1472,8 @@ $content
         _openSelectionAi(text, 'translate');
       case 'ai_explain':
         _openSelectionAi(text, 'explain');
+      case 'ai_ask':
+        _openSelectionAi(text, null);
     }
   }
 
@@ -1473,7 +1495,7 @@ $content
     }
   }
 
-  void _openSelectionAi(String text, String featureId) {
+  void _openSelectionAi(String text, String? featureId) {
     final pal = _ReadingPalette.of(
         PreferenceService.getReadingTheme(), Theme.of(context).brightness);
     Navigator.push(
@@ -1598,6 +1620,7 @@ $content
                             ? const SizedBox.shrink()
                             : SelectionMenu(
                                 selRect: sel.rect,
+                                selectedText: sel.text,
                                 bg: pal.bgColor,
                                 fg: pal.fgColor,
                                 border: pal.borderColor,

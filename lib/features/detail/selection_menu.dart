@@ -4,10 +4,16 @@ import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderProxyBox;
+import 'package:flutter/services.dart';
+
+import '../../core/theme/app_motion.dart';
+import '../../core/theme/liquid_glass.dart';
 
 /// ═══════════════════════════════════════════════════════════
-///  应用内框选菜单 —— WebView 选区上报 + 紧凑浮动菜单(Win11 风格)
-///  默认只显示一行图标小药丸,悬浮在选区旁;点展开才显示完整功能列表
+///  应用内阅读页长按/框选浮动菜单 —— Apple HIG + 液态玻璃风格
+///  · 紧凑主操作条：图标 + 清晰短标签，一眼可辨、不拥挤
+///  · 可展开更多面板：选段预览 + 字数统计 + 分组动作列表
+///  · 弹性弹出 + 滚动平滑跟随 + 触觉反馈 + 全阅读主题自适应
 /// ═══════════════════════════════════════════════════════════
 
 /// WebView `Selection` 通道消息解析
@@ -82,19 +88,33 @@ class SelectionAction {
   final String id;
   final String label;
   final IconData icon;
-  const SelectionAction(this.id, this.label, this.icon);
+
+  /// 快捷操作行展示的紧凑短标签(默认使用 label)
+  final String? shortLabel;
+
+  /// 强调高亮(用于 AI 等特色动作)
+  final bool highlight;
+
+  const SelectionAction(
+    this.id,
+    this.label,
+    this.icon, {
+    this.shortLabel,
+    this.highlight = false,
+  });
 }
 
-/// 紧凑浮动框选菜单:一行图标 + 可展开列表,带弹出动画(缩放+淡入)
+/// 阅读页长按/框选浮动菜单:带图标+短标签主操作条 + 可展开更多功能面板
 class SelectionMenu extends StatefulWidget {
   final Rect selRect;
   final Color bg;
   final Color fg;
   final Color border;
   final bool dark;
-  final List<SelectionAction> quick; // 常驻图标行
-  final List<SelectionAction> items; // 展开后的带标签列表
+  final List<SelectionAction> quick; // 常驻主操作行
+  final List<SelectionAction> items; // 展开后的更多操作列表
   final ValueChanged<SelectionAction> onAction;
+  final String selectedText; // 当前选中文本(用于展开态顶部预览与字数显示)
 
   const SelectionMenu({
     super.key,
@@ -106,6 +126,7 @@ class SelectionMenu extends StatefulWidget {
     required this.quick,
     required this.items,
     required this.onAction,
+    this.selectedText = '',
   });
 
   @override
@@ -113,10 +134,14 @@ class SelectionMenu extends StatefulWidget {
 }
 
 class _SelectionMenuState extends State<SelectionMenu> with SingleTickerProviderStateMixin {
-  late final AnimationController _pop =
-      AnimationController(vsync: this, duration: const Duration(milliseconds: 180));
+  static const double _menuWidth = 260;
+
+  late final AnimationController _pop = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 200),
+  );
   bool _expanded = false;
-  Size? _menuSize; // 实测卡片尺寸,用于选区定位与平滑跟随
+  Size? _menuSize; // 实测卡片尺寸,用于精准定位与平滑跟随
 
   @override
   void initState() {
@@ -130,33 +155,33 @@ class _SelectionMenuState extends State<SelectionMenu> with SingleTickerProvider
     super.dispose();
   }
 
-  /// 选区中点在屏幕上半 → 菜单在下方,从选区一侧生长
-  bool get _growFromTop {
-    final h = MediaQuery.of(context).size.height;
-    return widget.selRect.center.dy < h / 2;
-  }
-
   @override
   Widget build(BuildContext context) {
-    // 首帧用估计尺寸定位,量到真实尺寸后微调(误差在弹出淡入中不可见)
-    final est = _menuSize ?? const Size(260, 48);
+    final reduce = AppMotion.reduceMotion(context);
+    if (reduce && _pop.value < 1.0) {
+      _pop.value = 1.0;
+    }
+    final est = _menuSize ?? const Size(_menuWidth, 58);
     return Positioned.fill(
       child: LayoutBuilder(builder: (context, cons) {
         final pos = computeMenuOffset(sel: widget.selRect, menu: est, bounds: cons.biggest);
+        final growFromTop = pos.dy >= widget.selRect.center.dy;
         return Stack(children: [
           AnimatedPositioned(
-            duration: const Duration(milliseconds: 90),
+            duration: reduce ? Duration.zero : const Duration(milliseconds: 90),
             curve: Curves.easeOut,
             left: pos.dx,
             top: pos.dy,
             child: _MeasureSize(
               onChange: _onMenuSize,
               child: FadeTransition(
-                opacity: CurvedAnimation(parent: _pop, curve: Curves.easeOutCubic),
+                opacity: CurvedAnimation(parent: _pop, curve: AppMotion.effectsCurve),
                 child: ScaleTransition(
-                  scale: CurvedAnimation(parent: _pop, curve: Curves.easeOutBack),
-                  alignment: _growFromTop ? Alignment.topCenter : Alignment.bottomCenter,
-                  child: _card(),
+                  scale: Tween<double>(begin: 0.92, end: 1.0).animate(
+                    CurvedAnimation(parent: _pop, curve: AppMotion.springBounce),
+                  ),
+                  alignment: growFromTop ? Alignment.topCenter : Alignment.bottomCenter,
+                  child: _card(context),
                 ),
               ),
             ),
@@ -174,59 +199,98 @@ class _SelectionMenuState extends State<SelectionMenu> with SingleTickerProvider
     });
   }
 
-  Widget _card() {
+  Widget _card(BuildContext context) {
+    final glass = context.liquidGlass.enabled;
+    final cs = Theme.of(context).colorScheme;
+    final accent = widget.dark ? cs.primaryContainer : cs.primary;
+    final surfaceColor = glass
+        ? (widget.dark
+            ? widget.bg.withValues(alpha: 0.72)
+            : Colors.white.withValues(alpha: 0.78))
+        : widget.bg.withValues(alpha: widget.dark ? 0.92 : 0.95);
+    final borderColor = glass
+        ? Colors.white.withValues(alpha: widget.dark ? 0.16 : 0.72)
+        : widget.border.withValues(alpha: widget.dark ? 0.65 : 0.85);
+
     return Container(
-      width: 260,
+      width: _menuWidth,
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(10),
-        border:
-            Border.all(color: widget.border.withValues(alpha: widget.dark ? 0.7 : 0.9)),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: borderColor, width: 0.8),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: widget.dark ? 0.5 : 0.2),
-            blurRadius: 22,
-            offset: const Offset(0, 8),
+            color: Colors.black.withValues(alpha: widget.dark ? 0.45 : 0.14),
+            blurRadius: 24,
+            spreadRadius: -2,
+            offset: const Offset(0, 10),
+          ),
+          BoxShadow(
+            color: Colors.black.withValues(alpha: widget.dark ? 0.22 : 0.06),
+            blurRadius: 6,
+            offset: const Offset(0, 2),
           ),
         ],
       ),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(16),
         child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+          filter: ImageFilter.blur(sigmaX: glass ? 24 : 18, sigmaY: glass ? 24 : 18),
           child: Material(
             type: MaterialType.transparency,
             child: Container(
-              color: widget.bg.withValues(alpha: widget.dark ? 0.88 : 0.92),
+              decoration: BoxDecoration(
+                color: surfaceColor,
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    Colors.white.withValues(alpha: widget.dark ? 0.06 : 0.22),
+                    Colors.transparent,
+                  ],
+                ),
+              ),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 5),
+                    padding: const EdgeInsets.fromLTRB(6, 5, 6, 5),
                     child: Row(
                       children: [
-                        for (final a in widget.quick) _quickBtn(a),
-                        const Spacer(),
-                        _expandBtn(),
+                        for (final a in widget.quick)
+                          Expanded(child: _quickBtn(a, accent)),
+                        if (widget.items.isNotEmpty) ...[
+                          Container(
+                            width: 1,
+                            height: 26,
+                            margin: const EdgeInsets.symmetric(horizontal: 2),
+                            color: widget.fg.withValues(alpha: 0.10),
+                          ),
+                          _expandBtn(),
+                        ],
                       ],
                     ),
                   ),
-                  ClipRect(
-                    child: AnimatedSize(
-                      duration: const Duration(milliseconds: 160),
-                      curve: Curves.easeInOutCubic,
-                      alignment: Alignment.topCenter,
-                      child: !_expanded
-                          ? const SizedBox(width: double.infinity)
-                          : Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                _sep(),
-                                for (final a in widget.items) _listItem(a),
-                                const SizedBox(height: 3),
-                              ],
-                            ),
+                  if (widget.items.isNotEmpty)
+                    ClipRect(
+                      child: AnimatedSize(
+                        duration: const Duration(milliseconds: 180),
+                        curve: AppMotion.spatialCurve,
+                        alignment: Alignment.topCenter,
+                        child: !_expanded
+                            ? const SizedBox(width: double.infinity)
+                            : Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  _sep(),
+                                  if (widget.selectedText.trim().isNotEmpty)
+                                    _selectionPreview(),
+                                  for (final a in widget.items)
+                                    _listItem(a, accent),
+                                  const SizedBox(height: 5),
+                                ],
+                              ),
+                      ),
                     ),
-                  ),
                 ],
               ),
             ),
@@ -238,27 +302,86 @@ class _SelectionMenuState extends State<SelectionMenu> with SingleTickerProvider
 
   Widget _sep() => Container(
         height: 1,
-        margin: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+        margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
         color: widget.fg.withValues(alpha: 0.08),
       );
 
-  Widget _quickBtn(SelectionAction a) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 1),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(8),
-        onTap: () => widget.onAction(a),
-        child: Tooltip(
-          message: a.label,
-          child: Container(
-            height: 38,
-            width: 40,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(8),
-              color: widget.fg.withValues(alpha: 0.05),
+  Widget _selectionPreview() {
+    final cleaned = widget.selectedText.trim().replaceAll(RegExp(r'\s+'), ' ');
+    final count = cleaned.length;
+    return Container(
+      margin: const EdgeInsets.fromLTRB(8, 4, 8, 4),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: widget.fg.withValues(alpha: widget.dark ? 0.07 : 0.045),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.format_quote_rounded,
+              size: 14, color: widget.fg.withValues(alpha: 0.45)),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              cleaned,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 11.5,
+                color: widget.fg.withValues(alpha: 0.7),
+                height: 1.2,
+              ),
             ),
-            child: Icon(a.icon, size: 18, color: widget.fg),
+          ),
+          const SizedBox(width: 6),
+          Text(
+            '$count 字',
+            style: TextStyle(
+              fontSize: 10.5,
+              color: widget.fg.withValues(alpha: 0.45),
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _quickBtn(SelectionAction a, Color accent) {
+    final label = a.shortLabel ?? a.label;
+    final iconColor = a.highlight ? accent : widget.fg;
+    return Tooltip(
+      message: a.label,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(11),
+        splashColor: widget.fg.withValues(alpha: 0.08),
+        highlightColor: widget.fg.withValues(alpha: 0.05),
+        onTap: () {
+          HapticFeedback.selectionClick();
+          widget.onAction(a);
+        },
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 5, horizontal: 2),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(a.icon, size: 18, color: iconColor),
+              const SizedBox(height: 3),
+              Text(
+                label,
+                maxLines: 1,
+                softWrap: false,
+                overflow: TextOverflow.fade,
+                style: TextStyle(
+                  fontSize: 10.5,
+                  fontWeight: a.highlight ? FontWeight.w600 : FontWeight.w500,
+                  color: a.highlight
+                      ? accent
+                      : widget.fg.withValues(alpha: 0.85),
+                  height: 1.1,
+                ),
+              ),
+            ],
           ),
         ),
       ),
@@ -266,41 +389,77 @@ class _SelectionMenuState extends State<SelectionMenu> with SingleTickerProvider
   }
 
   Widget _expandBtn() {
-    return InkWell(
-      borderRadius: BorderRadius.circular(8),
-      onTap: () => setState(() => _expanded = !_expanded),
-      child: SizedBox(
-        height: 38,
-        width: 34,
-        child: AnimatedRotation(
-          turns: _expanded ? 0.5 : 0,
-          duration: const Duration(milliseconds: 160),
-          child: Icon(Icons.keyboard_arrow_down, size: 20, color: widget.fg.withValues(alpha: 0.7)),
+    return Tooltip(
+      message: _expanded ? '收起' : '更多操作',
+      child: InkWell(
+        borderRadius: BorderRadius.circular(11),
+        onTap: () {
+          HapticFeedback.selectionClick();
+          setState(() => _expanded = !_expanded);
+        },
+        child: SizedBox(
+          height: 44,
+          width: 32,
+          child: AnimatedRotation(
+            turns: _expanded ? 0.5 : 0,
+            duration: const Duration(milliseconds: 180),
+            curve: AppMotion.spatialCurve,
+            child: Icon(
+              Icons.keyboard_arrow_down_rounded,
+              size: 20,
+              color: widget.fg.withValues(alpha: 0.72),
+            ),
+          ),
         ),
       ),
     );
   }
 
-  Widget _listItem(SelectionAction a) {
+  Widget _listItem(SelectionAction a, Color accent) {
+    final iconColor = a.highlight ? accent : widget.fg.withValues(alpha: 0.85);
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 5),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
       child: InkWell(
-        borderRadius: BorderRadius.circular(8),
-        onTap: () => widget.onAction(a),
+        borderRadius: BorderRadius.circular(10),
+        splashColor: widget.fg.withValues(alpha: 0.08),
+        highlightColor: widget.fg.withValues(alpha: 0.05),
+        onTap: () {
+          HapticFeedback.selectionClick();
+          widget.onAction(a);
+        },
         child: Container(
-          height: 38,
-          padding: const EdgeInsets.symmetric(horizontal: 9),
+          height: 40,
+          padding: const EdgeInsets.symmetric(horizontal: 8),
           child: Row(
             children: [
-              Icon(a.icon, size: 17, color: widget.fg.withValues(alpha: 0.85)),
+              Container(
+                width: 28,
+                height: 28,
+                decoration: BoxDecoration(
+                  color: (a.highlight ? accent : widget.fg)
+                      .withValues(alpha: widget.dark ? 0.14 : 0.08),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                alignment: Alignment.center,
+                child: Icon(a.icon, size: 16, color: iconColor),
+              ),
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
                   a.label,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 13.5, color: widget.fg),
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w500,
+                    color: widget.fg,
+                  ),
                 ),
+              ),
+              Icon(
+                Icons.chevron_right_rounded,
+                size: 16,
+                color: widget.fg.withValues(alpha: 0.32),
               ),
             ],
           ),
