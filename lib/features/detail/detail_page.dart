@@ -631,12 +631,67 @@ $customFontFaces
     display: inline-block; padding: 6px 12px;
     border-radius: 999px; font-size: 0.88em; font-weight: 500;
     color: $secColor !important;
+    cursor: pointer; user-select: none; -webkit-user-select: none;
   }
+  .yui-navset .yui-nav li a em { font-style: normal; }
   .yui-navset .yui-nav li.selected a {
     background: rgba(128,128,128,0.18);
     color: $linkColor !important; font-weight: 600;
   }
-  .yui-navset .yui-content { background: transparent !important; padding: 14px 16px !important; }
+  .yui-navset > .yui-content { background: transparent !important; padding: 14px 16px !important; }
+  .yui-navset > .yui-content > div { display: none; }
+  .yui-navset > .yui-content > div._tab-active { display: block; }
+
+  /* ── Wikidot 著作信息模块（credit:start / #u-credit-view）：默认收起为弹窗，隐藏跨框关闭 iframe ── */
+  .creditRate { display: flex; justify-content: flex-end; margin: 8px 0; }
+  .rate-box-with-credit-button { display: inline-flex; align-items: center; gap: 6px; }
+  .rate-box-with-credit-button .page-rate-widget-box { margin: 0; }
+  .creditButton, .creditButton p { margin: 0 !important; padding: 0 !important; line-height: 1; }
+  .creditButton a {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 28px; height: 28px; border-radius: 999px;
+    background: $blockBg; border: 1px solid $blockBorder;
+    color: $secColor !important; font-size: 13px; font-weight: 700;
+    font-style: italic; font-family: Georgia, serif;
+    cursor: pointer;
+  }
+  .creditButton a::before { content: "i"; }
+  #u-credit-view, #u-credit-otherwise { display: none !important; }
+  #u-credit-view._credit-open, #u-credit-otherwise._credit-open {
+    display: flex !important;
+    position: fixed; inset: 0; z-index: 99990;
+    align-items: center; justify-content: center;
+    padding: 20px;
+    background: rgba(0, 0, 0, 0.48);
+    -webkit-backdrop-filter: blur(8px);
+    backdrop-filter: blur(8px);
+  }
+  #u-credit-view .fader, #u-credit-otherwise .fader,
+  #u-credit-view iframe.close-credits, #u-credit-otherwise iframe.close-credits,
+  #u-credit-view .credit-back, #u-credit-otherwise .credit-back,
+  iframe[src*="credit%3Abackmodule"], iframe[src*="credit:backmodule"] {
+    display: none !important;
+  }
+  #u-credit-view .modalcontainer, #u-credit-otherwise .modalcontainer {
+    width: 100%; max-width: 440px; max-height: 78vh;
+  }
+  #u-credit-view .modalbox, #u-credit-otherwise .modalbox {
+    position: relative;
+    background: $bgColor; color: $textColor;
+    border: 1px solid $blockBorder; border-radius: 18px;
+    padding: 18px 20px 16px;
+    max-height: 78vh; overflow-y: auto;
+    box-shadow: 0 18px 48px rgba(0, 0, 0, 0.32);
+  }
+  #u-credit-view .modalbox h2, #u-credit-otherwise .modalbox h2 {
+    margin: 0 28px 8px 0; font-size: 1.12em; text-align: left;
+  }
+  ._credit-close {
+    position: absolute; top: 14px; right: 14px;
+    width: 28px; height: 28px; border-radius: 999px; border: none;
+    background: rgba(128, 128, 128, 0.16); color: $secColor;
+    font-size: 15px; line-height: 28px; text-align: center; cursor: pointer;
+  }
 
   /* rating widget — Apple HIG 胶囊样式，只读展示不隐藏 */
   .page-rate-widget-box {
@@ -818,6 +873,7 @@ function _initReader(){
     var seen={}, items=[];
     for(var i=0;i<hs.length;i++){
       var h=hs[i], txt=(h.textContent||'').trim();
+      if(h.closest('#u-credit-view,#u-credit-otherwise')) continue;
       if(!txt || txt.length>120) continue;
       if(!h.id) h.id='_toc_'+i;
       if(seen[h.id])continue; seen[h.id]=1;
@@ -835,6 +891,52 @@ function _initReader(){
     for(var i=0;i<_tocHeads.length;i++){ if(_tocHeads[i].top<=y) idx=i; else break; }
     if(idx!==tocActive){ tocActive=idx; _post({t:'tocActive', idx:idx}); }
   }
+  // ── Wikidot TabView (.yui-navset) 初始化（兼容嵌套标签页，不依赖外部 YUI 脚本）──
+  [].slice.call(document.querySelectorAll('.yui-navset')).forEach(function(box){
+    var nav=null, content=null;
+    for(var i=0;i<box.children.length;i++){
+      var c=box.children[i];
+      if(!nav && c.classList && c.classList.contains('yui-nav')) nav=c;
+      if(!content && c.classList && c.classList.contains('yui-content')) content=c;
+    }
+    if(!nav || !content) return;
+    var tabs=[].slice.call(nav.children).filter(function(el){ return el.tagName==='LI'; });
+    var panes=[].slice.call(content.children).filter(function(el){ return el.tagName==='DIV'; });
+    if(!tabs.length || !panes.length) return;
+    var activeIdx=0;
+    for(var j=0;j<tabs.length;j++){
+      if(tabs[j].classList.contains('selected')){ activeIdx=j; break; }
+    }
+    if(activeIdx>=panes.length) activeIdx=0;
+    tabs.forEach(function(t,k){ t.classList.toggle('selected', k===activeIdx); });
+    panes.forEach(function(p,k){
+      p.style.display='';
+      p.classList.toggle('_tab-active', k===activeIdx);
+    });
+  });
+
+  // ── Wikidot 著作信息弹窗（#u-credit-view / #u-credit-otherwise）注入原生关闭按钮 ──
+  ['u-credit-view','u-credit-otherwise'].forEach(function(id){
+    var modal=document.getElementById(id);
+    if(!modal) return;
+    var box=modal.querySelector('.modalbox');
+    if(box && !box.querySelector('._credit-close')){
+      var btn=document.createElement('button');
+      btn.type='button'; btn.className='_credit-close'; btn.textContent='✕';
+      btn.setAttribute('aria-label','关闭');
+      btn.addEventListener('click',function(ev){
+        ev.preventDefault(); ev.stopPropagation();
+        modal.classList.remove('_credit-open');
+      });
+      box.appendChild(btn);
+    }
+    modal.addEventListener('click',function(ev){
+      if(ev.target===modal || (ev.target.classList && ev.target.classList.contains('modalcontainer'))){
+        modal.classList.remove('_credit-open');
+      }
+    });
+  });
+
   buildToc();
   updateTocActive();
 }
@@ -924,6 +1026,44 @@ document.addEventListener('click',function(e){
   if(fu){var fb=fu.closest('.foldable-block');var ff2=fb.querySelector('.foldable-block-folded');
   var fu2=fb.querySelector('.foldable-block-unfolded');
   fu2.style.display='none';ff2.style.display='block';return;}
+  // ── Wikidot TabView (.yui-navset) 标签点击切换 ──
+  var tabLi = e.target.closest('.yui-nav > li');
+  if(tabLi){
+    var nav = tabLi.parentElement;
+    var box = nav ? nav.parentElement : null;
+    if(box && box.classList && box.classList.contains('yui-navset')){
+      e.preventDefault(); e.stopPropagation();
+      var content = null;
+      for(var ci=0;ci<box.children.length;ci++){
+        if(box.children[ci].classList && box.children[ci].classList.contains('yui-content')){
+          content = box.children[ci]; break;
+        }
+      }
+      if(content){
+        var tabs=[].slice.call(nav.children).filter(function(el){ return el.tagName==='LI'; });
+        var panes=[].slice.call(content.children).filter(function(el){ return el.tagName==='DIV'; });
+        var idx = tabs.indexOf(tabLi);
+        if(idx>=0 && idx<panes.length){
+          tabs.forEach(function(t,k){ t.classList.toggle('selected', k===idx); });
+          panes.forEach(function(p,k){
+            p.style.display='';
+            p.classList.toggle('_tab-active', k===idx);
+          });
+        }
+      }
+      return;
+    }
+  }
+  // ── Wikidot 著作信息弹窗打开（点击 ⓘ 按钮或锚点链接）──
+  var creditLink = e.target.closest('a[href="#u-credit-view"],a[href="#u-credit-otherwise"],.creditButton a');
+  if(creditLink){
+    e.preventDefault(); e.stopPropagation();
+    var href = creditLink.getAttribute('href') || '#u-credit-view';
+    var targetId = href.charAt(0)==='#' ? href.substring(1) : 'u-credit-view';
+    var modal = document.getElementById(targetId) || document.getElementById('u-credit-view');
+    if(modal){ modal.classList.add('_credit-open'); }
+    return;
+  }
   // Rate widget clicks — no-op in WebView
   if(e.target.closest('.page-rate-widget-box')){e.preventDefault();return;}
   // 脚注弹窗 — 显示在点击引用上方
