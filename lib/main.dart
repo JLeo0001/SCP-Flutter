@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'core/services/preference_service.dart';
 import 'core/services/database_helper.dart';
+import 'core/services/wikidot_client.dart';
 import 'core/theme/app_theme.dart';
 import 'core/utils/permissions.dart';
 import 'app.dart';
@@ -32,6 +33,9 @@ void main() async {
       DatabaseHelper.getDataDb(),
     ]).catchError((_) => <dynamic>[]),
   );
+
+  // 后台启动在线数据源自动测速与择优切换（静默，不阻塞首帧）
+  WikidotClient.instance.startAutoProbe();
 
   // 后台申请存储权限（静默，不阻塞）
   unawaited(() async {

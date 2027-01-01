@@ -1,39 +1,383 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:html/parser.dart' as html_parser;
+import '../constants.dart';
 
-/// Wikidot 直连客户端 — 纯 Dart，无需后端
+/// 单个在线数据源节点定义
+@immutable
+class WikidotMirrorEndpoint {
+  final String domain;
+  final String label;
+  final bool isPrimary;
+
+  const WikidotMirrorEndpoint({
+    required this.domain,
+    required this.label,
+    this.isPrimary = false,
+  });
+
+  String get baseUrl => 'https://$domain';
+}
+
+/// 单个数据源节点的实时健康与测速状态
+@immutable
+class WikidotMirrorStatus {
+  final WikidotMirrorEndpoint endpoint;
+  final int? latencyMs;
+  final bool? reachable;
+  final int consecutiveFailures;
+  final DateTime? lastCheckedAt;
+  final DateTime? cooldownUntil;
+
+  const WikidotMirrorStatus({
+    required this.endpoint,
+    this.latencyMs,
+    this.reachable,
+    this.consecutiveFailures = 0,
+    this.lastCheckedAt,
+    this.cooldownUntil,
+  });
+
+  bool get isInCooldown =>
+      cooldownUntil != null && DateTime.now().isBefore(cooldownUntil!);
+
+  WikidotMirrorStatus copyWith({
+    int? latencyMs,
+    bool clearLatency = false,
+    bool? reachable,
+    int? consecutiveFailures,
+    DateTime? lastCheckedAt,
+    DateTime? cooldownUntil,
+    bool clearCooldown = false,
+  }) {
+    return WikidotMirrorStatus(
+      endpoint: endpoint,
+      latencyMs: clearLatency ? null : (latencyMs ?? this.latencyMs),
+      reachable: reachable ?? this.reachable,
+      consecutiveFailures: consecutiveFailures ?? this.consecutiveFailures,
+      lastCheckedAt: lastCheckedAt ?? this.lastCheckedAt,
+      cooldownUntil:
+          clearCooldown ? null : (cooldownUntil ?? this.cooldownUntil),
+    );
+  }
+}
+
+/// 在线数据源池快照（用于 UI 展示与后台状态订阅）
+@immutable
+class WikidotSourceSnapshot {
+  final String activeDomain;
+  final bool probing;
+  final DateTime? lastProbeAt;
+  final List<WikidotMirrorStatus> statuses;
+
+  const WikidotSourceSnapshot({
+    required this.activeDomain,
+    required this.probing,
+    required this.lastProbeAt,
+    required this.statuses,
+  });
+
+  String get activeBaseUrl => 'https://$activeDomain';
+
+  WikidotMirrorStatus? get activeStatus {
+    for (final s in statuses) {
+      if (s.endpoint.domain == activeDomain) return s;
+    }
+    return null;
+  }
+}
+
+/// Wikidot 直连客户端 — 纯 Dart，支持多数据源后台自动测速与故障无缝切换
 ///
-/// 已验证的端点（通过 curl 确认）：
-/// - 页面内容: GET https://scp-wiki-cn.wikidot.com/{page} → 解析 #page-content
-/// - 最近更新: GET https://scp-wiki-cn.wikidot.com/system:recent-changes
-/// - 全部页面: GET https://scp-wiki-cn.wikidot.com/system:list-all-pages
-/// - 标签页面: GET https://scp-wiki-cn.wikidot.com/system:page-tags/tag/{tag}
+/// 数据源池：
+/// - 主站: scp-wiki-cn.wikidot.com
+/// - 备用源 1: scp-wiki-cn.wikidot.mer.run
+/// - 备用源 2: scpcn.backroomswiki.cn
 ///
-/// 不工作的方法（不应依赖）：
-/// - quickmodule.php (返回空)
-/// - search:site 搜索 (需 POST + wikidot_token)
-/// - random:random-scp (JS 重定向，HTTP 无法跟随)
+/// 调度策略：
+/// - 启动后后台并发测速，按可达性与延迟自动切换至最快数据源
+/// - 定时后台复测（默认 10 分钟），网络环境切换（Wi-Fi/5G/代理）后自动适应
+/// - 单次请求按健康度与延迟排序依次尝试，失败立即零延迟切换至下一备用源
 class WikidotClient {
   static final WikidotClient instance = WikidotClient._();
 
-  static const String _domain = 'scp-wiki-cn.wikidot.com';
+  static const List<WikidotMirrorEndpoint> endpoints = [
+    WikidotMirrorEndpoint(
+      domain: SCPConstants.scpPrimaryDomain,
+      label: '官方主站',
+      isPrimary: true,
+    ),
+    WikidotMirrorEndpoint(
+      domain: 'scp-wiki-cn.wikidot.mer.run',
+      label: '备用镜像 1',
+    ),
+    WikidotMirrorEndpoint(
+      domain: 'scpcn.backroomswiki.cn',
+      label: '备用镜像 2',
+    ),
+  ];
+
+  /// 后台复测周期
+  static const Duration _defaultProbeInterval = Duration(minutes: 10);
+
+  /// 测速切换滞回阈值（毫秒）：速度差距极小时保持当前源，避免频繁抖动切换
+  static const int _switchHysteresisMs = 100;
 
   final http.Client _client = http.Client();
-  DateTime _lastRequest = DateTime(2000);
+  final Map<String, DateTime> _lastRequestByDomain = {};
+  final Map<String, WikidotMirrorStatus> _statuses = {
+    for (final e in endpoints) e.domain: WikidotMirrorStatus(endpoint: e),
+  };
   final _random = Random();
+
+  String _activeDomain = SCPConstants.scpPrimaryDomain;
+  bool _probing = false;
+  DateTime? _lastProbeAt;
+  Timer? _probeTimer;
+  Future<WikidotSourceSnapshot>? _inflightProbe;
+
+  late final ValueNotifier<WikidotSourceSnapshot> sourceNotifier =
+      ValueNotifier<WikidotSourceSnapshot>(_buildSnapshot());
 
   WikidotClient._();
 
-  // ── 频率限制 ──
-  Future<void> _rateLimit() async {
-    final now = DateTime.now();
-    final diff = now.difference(_lastRequest);
-    if (diff.inMilliseconds < 1500) {
-      await Future.delayed(Duration(milliseconds: 1500 - diff.inMilliseconds));
+  /// 当前优先使用的域名
+  String get activeDomain => _activeDomain;
+
+  /// 当前优先使用的完整源地址（含 https://）
+  String get activeBaseUrl => 'https://$_activeDomain';
+
+  /// 当前所有数据源的实时状态快照
+  WikidotSourceSnapshot get sourceSnapshot => sourceNotifier.value;
+
+  WikidotSourceSnapshot _buildSnapshot() {
+    return WikidotSourceSnapshot(
+      activeDomain: _activeDomain,
+      probing: _probing,
+      lastProbeAt: _lastProbeAt,
+      statuses: [
+        for (final e in endpoints) _statuses[e.domain]!,
+      ],
+    );
+  }
+
+  void _emitSnapshot() {
+    sourceNotifier.value = _buildSnapshot();
+  }
+
+  // ── 后台自动测速与择优切换 ──
+
+  /// 启动后台自动测速（幂等，重复调用不会创建多个定时器）
+  void startAutoProbe({Duration interval = _defaultProbeInterval}) {
+    if (_probeTimer == null) {
+      unawaited(probeAllMirrors());
+      _probeTimer = Timer.periodic(interval, (_) {
+        unawaited(probeAllMirrors());
+      });
     }
-    _lastRequest = DateTime.now();
+  }
+
+  /// 停止后台定时测速
+  void stopAutoProbe() {
+    _probeTimer?.cancel();
+    _probeTimer = null;
+  }
+
+  /// 并发探测所有数据源的真实可达性与响应延迟，并自动切换至最优数据源
+  Future<WikidotSourceSnapshot> probeAllMirrors({bool force = false}) {
+    if (_inflightProbe != null) return _inflightProbe!;
+    if (!force &&
+        _lastProbeAt != null &&
+        DateTime.now().difference(_lastProbeAt!) < const Duration(seconds: 20)) {
+      return Future.value(sourceSnapshot);
+    }
+
+    final future = _runProbeAll();
+    _inflightProbe = future;
+    return future.whenComplete(() {
+      if (identical(_inflightProbe, future)) {
+        _inflightProbe = null;
+      }
+    });
+  }
+
+  Future<WikidotSourceSnapshot> _runProbeAll() async {
+    _probing = true;
+    _emitSnapshot();
+    try {
+      await Future.wait<void>(
+        endpoints.map(_probeSingleEndpoint),
+      );
+      _lastProbeAt = DateTime.now();
+      _selectBestActiveDomain();
+    } finally {
+      _probing = false;
+      _emitSnapshot();
+    }
+    return sourceSnapshot;
+  }
+
+  Future<void> _probeSingleEndpoint(WikidotMirrorEndpoint ep) async {
+    final sw = Stopwatch()..start();
+    // 探测站内轻量页面，同时校验真实 HTML 内容（过滤 Cloudflare 质询页与空响应）
+    final ok = await _tryFetch(
+      'https://${ep.domain}/',
+      _headers,
+      6,
+    );
+    sw.stop();
+    final now = DateTime.now();
+    final prev = _statuses[ep.domain]!;
+
+    if (ok != null) {
+      _statuses[ep.domain] = prev.copyWith(
+        latencyMs: sw.elapsedMilliseconds.clamp(1, 60000),
+        reachable: true,
+        consecutiveFailures: 0,
+        lastCheckedAt: now,
+        clearCooldown: true,
+      );
+    } else {
+      final fails = prev.consecutiveFailures + 1;
+      _statuses[ep.domain] = prev.copyWith(
+        clearLatency: true,
+        reachable: false,
+        consecutiveFailures: fails,
+        lastCheckedAt: now,
+        cooldownUntil: now.add(_cooldownForFailures(fails)),
+      );
+    }
+  }
+
+  /// 根据最近测速与健康状态选出最优数据源
+  void _selectBestActiveDomain() {
+    final healthy = endpoints
+        .map((e) => _statuses[e.domain]!)
+        .where((s) => s.reachable == true && !s.isInCooldown && s.latencyMs != null)
+        .toList();
+
+    if (healthy.isEmpty) return;
+
+    healthy.sort((a, b) {
+      final cmp = (a.latencyMs ?? 99999).compareTo(b.latencyMs ?? 99999);
+      if (cmp != 0) return cmp;
+      if (a.endpoint.isPrimary) return -1;
+      if (b.endpoint.isPrimary) return 1;
+      return 0;
+    });
+
+    final fastest = healthy.first;
+    final current = _statuses[_activeDomain];
+    final currentHealthy = current != null &&
+        current.reachable == true &&
+        !current.isInCooldown &&
+        current.latencyMs != null;
+
+    if (!currentHealthy) {
+      _activeDomain = fastest.endpoint.domain;
+      return;
+    }
+
+    // 当前源健康时，仅当更优源快出滞回阈值以上才切换，避免延迟相近时来回抖动
+    if (fastest.endpoint.domain != _activeDomain &&
+        (fastest.latencyMs! + _switchHysteresisMs) < current.latencyMs!) {
+      _activeDomain = fastest.endpoint.domain;
+    }
+  }
+
+  Duration _cooldownForFailures(int fails) {
+    if (fails <= 1) return const Duration(seconds: 30);
+    if (fails == 2) return const Duration(minutes: 2);
+    return const Duration(minutes: 5);
+  }
+
+  /// 按当前健康度与延迟生成本次请求的候选域名列表
+  List<String> _orderedCandidates() {
+    final list = List<WikidotMirrorStatus>.from(
+      endpoints.map((e) => _statuses[e.domain]!),
+    );
+
+    int rank(WikidotMirrorStatus s) {
+      final isActive = s.endpoint.domain == _activeDomain;
+      if (isActive && !s.isInCooldown && s.reachable != false) return 0;
+      if (!s.isInCooldown && s.reachable == true) return 1;
+      if (!s.isInCooldown && s.reachable == null) return 2;
+      if (isActive) return 3;
+      return 4;
+    }
+
+    list.sort((a, b) {
+      final r = rank(a).compareTo(rank(b));
+      if (r != 0) return r;
+      final la = a.latencyMs ?? 1500;
+      final lb = b.latencyMs ?? 1500;
+      final cmp = la.compareTo(lb);
+      if (cmp != 0) return cmp;
+      if (a.endpoint.isPrimary) return -1;
+      if (b.endpoint.isPrimary) return 1;
+      return 0;
+    });
+
+    return list.map((s) => s.endpoint.domain).toList(growable: false);
+  }
+
+  void _recordRequestSuccess(String domain, int elapsedMs) {
+    final now = DateTime.now();
+    final prev = _statuses[domain]!;
+    final smoothed = prev.latencyMs == null
+        ? elapsedMs
+        : (prev.latencyMs! * 0.6 + elapsedMs * 0.4).round();
+    _statuses[domain] = prev.copyWith(
+      latencyMs: smoothed.clamp(1, 60000),
+      reachable: true,
+      consecutiveFailures: 0,
+      lastCheckedAt: now,
+      clearCooldown: true,
+    );
+
+    // 若之前选中的源失败了，或当前源明显更快，立即自动切到该可用源
+    final activeStatus = _statuses[_activeDomain];
+    final activeUnhealthy = activeStatus == null ||
+        activeStatus.reachable == false ||
+        activeStatus.isInCooldown;
+    if (domain != _activeDomain &&
+        (activeUnhealthy ||
+            (activeStatus.latencyMs != null &&
+                smoothed + _switchHysteresisMs < activeStatus.latencyMs!))) {
+      _activeDomain = domain;
+    }
+    _emitSnapshot();
+  }
+
+  void _recordRequestFailure(String domain) {
+    final now = DateTime.now();
+    final prev = _statuses[domain]!;
+    final fails = prev.consecutiveFailures + 1;
+    _statuses[domain] = prev.copyWith(
+      reachable: false,
+      consecutiveFailures: fails,
+      lastCheckedAt: now,
+      cooldownUntil: now.add(_cooldownForFailures(fails)),
+    );
+    _selectBestActiveDomain();
+    _emitSnapshot();
+  }
+
+  // ── 按域名独立限频（故障切换到备用源时零等待） ──
+  Future<void> _rateLimitForDomain(String domain) async {
+    final minIntervalMs =
+        domain == SCPConstants.scpPrimaryDomain ? 1200 : 600;
+    final last = _lastRequestByDomain[domain];
+    if (last != null) {
+      final diff = DateTime.now().difference(last).inMilliseconds;
+      if (diff < minIntervalMs) {
+        await Future.delayed(Duration(milliseconds: minIntervalMs - diff));
+      }
+    }
+    _lastRequestByDomain[domain] = DateTime.now();
   }
 
   Map<String, String> get _headers => {
@@ -47,46 +391,73 @@ class WikidotClient {
         'Pragma': 'no-cache',
       };
 
-  String _pageUrl(String path) {
+  String _pageUrl(String domain, String path) {
     final name = path.startsWith('/') ? path.substring(1) : path;
-    return 'https://$_domain/$name';
+    return 'https://$domain/$name';
+  }
+
+  bool _isChallengePage(String body) {
+    if (body.length > 30000) return false;
+    return body.contains('Just a moment...') ||
+        body.contains('cf-browser-verification') ||
+        body.contains('Attention Required! | Cloudflare') ||
+        body.contains('challenge-platform');
   }
 
   // ═════════════════════════════════════════════════════════
-  //  核心获取方法
+  //  核心获取方法（多源自动测速择优 + 实时故障切换）
   // ═════════════════════════════════════════════════════════
 
-  /// 获取页面 HTML — 直连 Wikidot
-  /// 有效页面必须包含 <html> 标签（排除 Cloudflare 拦截页）
+  /// 获取页面 HTML — 优先走当前最快数据源，异常时自动无缝切换至备用地址
   Future<String> fetchRawPage(String path) async {
-    await _rateLimit();
-    final url = _pageUrl(path);
-    final result = await _tryFetch(url, _headers, 20);
-    if (result != null) return result;
-    throw Exception('无法连接 Wikidot，请检查网络: $path');
+    // 超过复测周期时在后台静默刷新各节点延迟，不阻塞本次加载
+    if (_lastProbeAt == null ||
+        DateTime.now().difference(_lastProbeAt!) >= _defaultProbeInterval) {
+      unawaited(probeAllMirrors());
+    }
+
+    final candidates = _orderedCandidates();
+    for (int i = 0; i < candidates.length; i++) {
+      final domain = candidates[i];
+      await _rateLimitForDomain(domain);
+      final url = _pageUrl(domain, path);
+      final timeoutSec = i < candidates.length - 1 ? 10 : 15;
+      final sw = Stopwatch()..start();
+      final result = await _tryFetch(url, _headers, timeoutSec);
+      sw.stop();
+
+      if (result != null) {
+        _recordRequestSuccess(domain, sw.elapsedMilliseconds);
+        return result;
+      }
+      _recordRequestFailure(domain);
+    }
+
+    throw Exception('主站与所有备用镜像均无法连接，请检查网络: $path');
   }
 
   /// 尝试一次 HTTP GET
   ///
   /// 返回 null 表示失败。校验逻辑：
   /// 1. statusCode == 200
-  /// 2. body 包含 <html>（排除 Cloudflare 拦截页等非正常内容）
+  /// 2. body 包含 <html> / <rss> 或有效正文，且非 Cloudflare 拦截质询页
   Future<String?> _tryFetch(
       String url, Map<String, String> headers, int timeoutSec) async {
     try {
       final resp = await _client
           .get(Uri.parse(url), headers: headers)
           .timeout(Duration(seconds: timeoutSec));
-      // 有效响应：200 + (含<html>或<rss>或长度>100)
-      if (resp.statusCode == 200 &&
-          resp.bodyBytes.isNotEmpty &&
-          (resp.body.contains('<html') ||
-           resp.body.contains('<rss') ||
-           resp.bodyBytes.length > 100)) {
+      if (resp.statusCode == 200 && resp.bodyBytes.isNotEmpty) {
         // Wikidot 返回 UTF-8 但可能不指定 charset，显式解码避免 Latin-1 乱码
-        return utf8.decode(resp.bodyBytes);
+        final decoded = utf8.decode(resp.bodyBytes, allowMalformed: true);
+        if (_isChallengePage(decoded)) return null;
+        if (decoded.contains('<html') ||
+            decoded.contains('<rss') ||
+            decoded.length > 100) {
+          return decoded;
+        }
       }
-    } catch (e) {
+    } catch (_) {
       // 网络不可达、超时、DNS 解析失败等
     }
     return null;

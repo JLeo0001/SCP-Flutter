@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../core/services/preference_service.dart';
+import '../../core/services/wikidot_client.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/hig_layout.dart';
 import '../../core/theme/liquid_glass.dart';
@@ -126,11 +127,133 @@ class _SettingsPageState extends State<SettingsPage> {
                   ),
                 ],
               ),
+              const SizedBox(height: HIG.groupSpacing),
+              const HigSectionHeader(title: '在线数据源（自动测速切换）'),
+              ValueListenableBuilder<WikidotSourceSnapshot>(
+                valueListenable: WikidotClient.instance.sourceNotifier,
+                builder: (context, snap, _) {
+                  final cs = Theme.of(context).colorScheme;
+                  return HigGroupedSection(
+                    dividerIndent: 16,
+                    children: [
+                      for (final status in snap.statuses)
+                        _buildMirrorTile(
+                          context,
+                          cs,
+                          status,
+                          isActive: status.endpoint.domain == snap.activeDomain,
+                        ),
+                      AppGlassListTile(
+                        title: Text(snap.probing ? '正在后台测速…' : '立即测速并择优切换'),
+                        subtitle: Text(
+                          snap.lastProbeAt == null
+                              ? '应用会在后台定期自动测速，异常时自动切换备用源'
+                              : '上次测速: ${_formatTime(snap.lastProbeAt!)} · 当前优先: ${snap.activeDomain}',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        trailing: snap.probing
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: AppGlassCircularProgressIndicator(strokeWidth: 2),
+                              )
+                            : Icon(Icons.speed_rounded, size: 20, color: cs.primary),
+                        onTap: snap.probing
+                            ? null
+                            : () => WikidotClient.instance.probeAllMirrors(force: true),
+                      ),
+                    ],
+                  );
+                },
+              ),
             ],
           ),
           ),
         ),
       ),
     );
+  }
+  Widget _buildMirrorTile(
+    BuildContext context,
+    ColorScheme cs,
+    WikidotMirrorStatus status, {
+    required bool isActive,
+  }) {
+    final Color badgeColor;
+    final String badgeText;
+    if (status.reachable == true && status.latencyMs != null) {
+      final ms = status.latencyMs!;
+      badgeText = '$ms ms';
+      badgeColor = ms < 600
+          ? const Color(0xFF2E9E5B)
+          : (ms < 1500 ? const Color(0xFFE08B19) : Colors.redAccent);
+    } else if (status.reachable == false) {
+      badgeText = '不可达';
+      badgeColor = Colors.redAccent;
+    } else {
+      badgeText = '待测速';
+      badgeColor = cs.onSurfaceVariant;
+    }
+
+    return AppGlassListTile(
+      title: Row(
+        children: [
+          Flexible(
+            child: Text(
+              status.endpoint.label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          if (isActive) ...[
+            const SizedBox(width: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+              decoration: BoxDecoration(
+                color: cs.primary.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: Text(
+                '当前使用',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  color: cs.primary,
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+      subtitle: Text(
+        status.endpoint.domain,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+      trailing: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+        decoration: BoxDecoration(
+          color: badgeColor.withValues(alpha: 0.12),
+          borderRadius: BorderRadius.circular(999),
+        ),
+        child: Text(
+          badgeText,
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+            color: badgeColor,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+        ),
+      ),
+    );
+  }
+
+  String _formatTime(DateTime dt) {
+    final h = dt.hour.toString().padLeft(2, '0');
+    final m = dt.minute.toString().padLeft(2, '0');
+    final s = dt.second.toString().padLeft(2, '0');
+    return '$h:$m:$s';
   }
 }

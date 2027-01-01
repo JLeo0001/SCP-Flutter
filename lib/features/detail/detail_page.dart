@@ -14,6 +14,7 @@ import '../../core/backend/backend_service.dart';
 import '../../core/backend/backend_types.dart';
 import '../../core/services/database_helper.dart';
 import '../../core/services/preference_service.dart';
+import '../../core/services/wikidot_client.dart';
 import '../../core/utils/chinese_converter.dart';
 import '../../core/utils/route_observer.dart';
 import '../../core/utils/system_flags.dart';
@@ -1185,10 +1186,8 @@ $content
           return NavigationDecision.prevent;
         }
 
-        // 识别站内链接
-        final isWikidot = uri.host == 'scp-wiki-cn.wikidot.com' ||
-            uri.host == 'scp-wiki.wikidot.com' ||
-            uri.host == 'www.scp-wiki-cn.wikidot.com';
+        // 识别站内链接（兼容主站与所有备用镜像域名）
+        final isWikidot = SCPConstants.isScpSiteHost(uri.host);
         final isRelative = !uri.hasScheme || uri.host.isEmpty;
         final isAboutBlank = uri.scheme == 'about' && uri.path.isNotEmpty;
 
@@ -1244,7 +1243,7 @@ $content
       },
     ));
 
-    await ctrl.loadHtmlString(html, baseUrl: 'http://scp-wiki-cn.wikidot.com');
+    await ctrl.loadHtmlString(html, baseUrl: WikidotClient.instance.activeBaseUrl);
     _webController = ctrl;
 
     // 应用系统设置

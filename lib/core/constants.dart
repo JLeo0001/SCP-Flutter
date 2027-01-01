@@ -9,10 +9,28 @@ class SCPConstants {
   static const String publicDirName = 'scp_reader';
   static const int freeTime = 1619668800000;
 
-  // API — 直连 scp-wiki-cn.wikidot.com，纯 Dart 爬取
+  // API — 主站 + 备用镜像地址，支持后台测速自动切换
   static const String feedApiUrl = '';
   static const String firebaseUrl = '';
+  static const String scpPrimaryDomain = 'scp-wiki-cn.wikidot.com';
+  static const List<String> scpBackupDomains = [
+    'scp-wiki-cn.wikidot.mer.run',
+    'scpcn.backroomswiki.cn',
+  ];
+  static const List<String> scpAllDomains = [
+    scpPrimaryDomain,
+    ...scpBackupDomains,
+  ];
   static const String scpSiteUrl = 'http://scp-wiki-cn.wikidot.com';
+
+  /// 判断域名是否属于 SCP 中文站主站或已配置的备用镜像
+  static bool isScpSiteHost(String host) {
+    final h = host.toLowerCase();
+    return h == scpPrimaryDomain ||
+        h == 'www.$scpPrimaryDomain' ||
+        h == 'scp-wiki.wikidot.com' ||
+        scpBackupDomains.contains(h);
+  }
 
   static const int historyType = 0;
   static const int laterType = 1;
