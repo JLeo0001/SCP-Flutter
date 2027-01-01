@@ -1974,6 +1974,159 @@ class _AppGlassExpansionTileState extends State<AppGlassExpansionTile> {
   }
 }
 
+/// 玻璃/默认按钮的统一内部构造：确保文本留有充足水平呼吸空间、不贴边不溢出，
+/// 并在液态玻璃与默认主题下维持一致的 HIG 最小触控尺寸与视觉节奏。
+Widget _buildAppGlassButton({
+  required BuildContext context,
+  required String label,
+  required IconData? icon,
+  required Widget? iconWidget,
+  required VoidCallback? onPressed,
+  required double? width,
+  required double? height,
+  required lg.GlassButtonStyle glassStyle,
+  required _AppButtonVariant variant,
+}) {
+  final h = height ?? 44.0;
+  final hasText = label.isNotEmpty;
+  final hasLeading = iconWidget != null || icon != null;
+  final padH = !hasText ? 12.0 : (hasLeading ? 16.0 : 20.0);
+  final minW = !hasText ? h : (hasLeading ? 88.0 : 76.0);
+  final fontSize = h <= 36 ? 13.5 : 15.0;
+  final radius = h <= 36 ? 12.0 : 16.0;
+
+  if (context.liquidGlass.enabled) {
+    final cs = Theme.of(context).colorScheme;
+    final isProminent = glassStyle == lg.GlassButtonStyle.prominent;
+    final fg = isProminent ? Colors.white : cs.onSurface;
+    final leading = iconWidget != null
+        ? IconTheme(
+            data: IconThemeData(color: fg, size: 18),
+            child: iconWidget,
+          )
+        : (icon != null ? Icon(icon, size: 18, color: fg) : null);
+
+    final row = Row(
+      mainAxisSize: MainAxisSize.min,
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        if (leading != null) leading,
+        if (leading != null && hasText) const SizedBox(width: 7),
+        if (hasText)
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              softWrap: false,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: fg,
+                fontSize: fontSize,
+                fontWeight: FontWeight.w600,
+                letterSpacing: 0.1,
+              ),
+            ),
+          ),
+      ],
+    );
+
+    final content = ConstrainedBox(
+      constraints: BoxConstraints(minWidth: width ?? minW),
+      child: Padding(
+        padding: EdgeInsets.symmetric(horizontal: padH),
+        child: Center(widthFactor: width == null ? 1.0 : null, child: row),
+      ),
+    );
+
+    return lg.GlassButton.custom(
+      onTap: onPressed ?? () {},
+      enabled: onPressed != null,
+      label: label,
+      style: glassStyle,
+      quality: lg.GlassQuality.standard,
+      shape: lg.LiquidRoundedSuperellipse(borderRadius: radius),
+      width: width,
+      height: h,
+      child: content,
+    );
+  }
+
+  final leading = iconWidget ?? (icon != null ? Icon(icon, size: 18) : null);
+  final shape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(radius));
+  final textChild = hasText
+      ? Text(
+          label,
+          maxLines: 1,
+          softWrap: false,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(fontSize: fontSize, fontWeight: FontWeight.w600),
+        )
+      : null;
+
+  final ButtonStyle style;
+  switch (variant) {
+    case _AppButtonVariant.filled:
+      style = FilledButton.styleFrom(
+        minimumSize: Size(width ?? minW, h),
+        padding: EdgeInsets.symmetric(horizontal: padH),
+        shape: shape,
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      );
+      break;
+    case _AppButtonVariant.tonal:
+      style = FilledButton.styleFrom(
+        minimumSize: Size(width ?? minW, h),
+        padding: EdgeInsets.symmetric(horizontal: padH),
+        shape: shape,
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      );
+      break;
+    case _AppButtonVariant.outlined:
+      style = OutlinedButton.styleFrom(
+        minimumSize: Size(width ?? minW, h),
+        padding: EdgeInsets.symmetric(horizontal: padH),
+        shape: shape,
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      );
+      break;
+  }
+
+  Widget btn;
+  if (leading != null && textChild != null) {
+    switch (variant) {
+      case _AppButtonVariant.filled:
+        btn = FilledButton.icon(onPressed: onPressed, style: style, icon: leading, label: textChild);
+        break;
+      case _AppButtonVariant.tonal:
+        btn = FilledButton.tonalIcon(onPressed: onPressed, style: style, icon: leading, label: textChild);
+        break;
+      case _AppButtonVariant.outlined:
+        btn = OutlinedButton.icon(onPressed: onPressed, style: style, icon: leading, label: textChild);
+        break;
+    }
+  } else {
+    final child = textChild ?? leading ?? const SizedBox.shrink();
+    switch (variant) {
+      case _AppButtonVariant.filled:
+        btn = FilledButton(onPressed: onPressed, style: style, child: child);
+        break;
+      case _AppButtonVariant.tonal:
+        btn = FilledButton.tonal(onPressed: onPressed, style: style, child: child);
+        break;
+      case _AppButtonVariant.outlined:
+        btn = OutlinedButton(onPressed: onPressed, style: style, child: child);
+        break;
+    }
+  }
+
+  if (width != null) {
+    btn = SizedBox(width: width, height: h, child: btn);
+  }
+  return AppPressable(enabled: onPressed != null, pressedScale: 0.97, child: btn);
+}
+
+enum _AppButtonVariant { filled, tonal, outlined }
+
 /// 实心主按钮：玻璃模式用 GlassButton.custom（prominent 玻璃），
 /// 其余主题原样 FilledButton / FilledButton.icon。
 class AppGlassFilledButton extends StatelessWidget {
@@ -1996,40 +2149,17 @@ class AppGlassFilledButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (context.liquidGlass.enabled) {
-      final cs = Theme.of(context).colorScheme;
-      final leading = iconWidget ?? (icon != null ? Icon(icon, size: 18, color: cs.onSurface) : null);
-      Widget content = Row(mainAxisSize: MainAxisSize.min, children: [
-        if (leading != null) ...[
-          leading,
-          const SizedBox(width: 8),
-        ],
-        Text(label, style: TextStyle(color: cs.onSurface, fontWeight: FontWeight.w500)),
-      ]);
-      if (onPressed == null) {
-        content = Opacity(opacity: 0.5, child: content);
-      }
-      final h = height ?? 44;
-      return lg.GlassButton.custom(
-        onTap: onPressed ?? () {},
-        label: label,
-        style: lg.GlassButtonStyle.prominent,
-        quality: lg.GlassQuality.standard,
-        shape: lg.LiquidRoundedSuperellipse(borderRadius: h <= 36 ? 12 : 16),
-        width: width,
-        height: h,
-        child: content,
-      );
-    }
-    final leading = iconWidget ?? (icon != null ? Icon(icon, size: 18) : null);
-    final btn = leading != null
-        ? FilledButton.icon(
-            onPressed: onPressed,
-            icon: leading,
-            label: Text(label),
-          )
-        : FilledButton(onPressed: onPressed, child: Text(label));
-    return AppPressable(enabled: onPressed != null, pressedScale: 0.97, child: btn);
+    return _buildAppGlassButton(
+      context: context,
+      label: label,
+      icon: icon,
+      iconWidget: iconWidget,
+      onPressed: onPressed,
+      width: width,
+      height: height,
+      glassStyle: lg.GlassButtonStyle.prominent,
+      variant: _AppButtonVariant.filled,
+    );
   }
 }
 
@@ -2055,40 +2185,17 @@ class AppGlassTonalButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (context.liquidGlass.enabled) {
-      final cs = Theme.of(context).colorScheme;
-      final leading = iconWidget ?? (icon != null ? Icon(icon, size: 18, color: cs.onSurface) : null);
-      Widget content = Row(mainAxisSize: MainAxisSize.min, children: [
-        if (leading != null) ...[
-          leading,
-          const SizedBox(width: 8),
-        ],
-        Text(label, style: TextStyle(color: cs.onSurface, fontWeight: FontWeight.w500)),
-      ]);
-      if (onPressed == null) {
-        content = Opacity(opacity: 0.5, child: content);
-      }
-      final h = height ?? 44;
-      return lg.GlassButton.custom(
-        onTap: onPressed ?? () {},
-        label: label,
-        style: lg.GlassButtonStyle.filled,
-        quality: lg.GlassQuality.standard,
-        shape: lg.LiquidRoundedSuperellipse(borderRadius: h <= 36 ? 12 : 16),
-        width: width,
-        height: h,
-        child: content,
-      );
-    }
-    final leading = iconWidget ?? (icon != null ? Icon(icon, size: 18) : null);
-    final btn = leading != null
-        ? FilledButton.tonalIcon(
-            onPressed: onPressed,
-            icon: leading,
-            label: Text(label),
-          )
-        : FilledButton.tonal(onPressed: onPressed, child: Text(label));
-    return AppPressable(enabled: onPressed != null, pressedScale: 0.97, child: btn);
+    return _buildAppGlassButton(
+      context: context,
+      label: label,
+      icon: icon,
+      iconWidget: iconWidget,
+      onPressed: onPressed,
+      width: width,
+      height: height,
+      glassStyle: lg.GlassButtonStyle.filled,
+      variant: _AppButtonVariant.tonal,
+    );
   }
 }
 
@@ -2114,40 +2221,17 @@ class AppGlassOutlinedButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (context.liquidGlass.enabled) {
-      final cs = Theme.of(context).colorScheme;
-      final leading = iconWidget ?? (icon != null ? Icon(icon, size: 18, color: cs.onSurface) : null);
-      Widget content = Row(mainAxisSize: MainAxisSize.min, children: [
-        if (leading != null) ...[
-          leading,
-          const SizedBox(width: 8),
-        ],
-        Text(label, style: TextStyle(color: cs.onSurface, fontWeight: FontWeight.w500)),
-      ]);
-      if (onPressed == null) {
-        content = Opacity(opacity: 0.5, child: content);
-      }
-      final h = height ?? 44;
-      return lg.GlassButton.custom(
-        onTap: onPressed ?? () {},
-        label: label,
-        style: lg.GlassButtonStyle.filled,
-        quality: lg.GlassQuality.standard,
-        shape: lg.LiquidRoundedSuperellipse(borderRadius: h <= 36 ? 12 : 16),
-        width: width,
-        height: h,
-        child: content,
-      );
-    }
-    final leading = iconWidget ?? (icon != null ? Icon(icon, size: 18) : null);
-    final btn = leading != null
-        ? OutlinedButton.icon(
-            onPressed: onPressed,
-            icon: leading,
-            label: Text(label),
-          )
-        : OutlinedButton(onPressed: onPressed, child: Text(label));
-    return AppPressable(enabled: onPressed != null, pressedScale: 0.97, child: btn);
+    return _buildAppGlassButton(
+      context: context,
+      label: label,
+      icon: icon,
+      iconWidget: iconWidget,
+      onPressed: onPressed,
+      width: width,
+      height: height,
+      glassStyle: lg.GlassButtonStyle.filled,
+      variant: _AppButtonVariant.outlined,
+    );
   }
 }
 

@@ -1,10 +1,16 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
 import '../../core/services/database_helper.dart';
 import '../../core/models/draft_model.dart';
-import 'draft_edit_page.dart';
+import '../../core/theme/app_theme.dart';
+import '../../core/theme/hig_layout.dart';
 import '../../core/theme/liquid_glass.dart';
+import 'draft_edit_page.dart';
 
-/// 草稿列表页 — 增强版
+enum _DraftSort { recent, title, length }
+
+/// 草稿箱列表页：支持搜索、排序、模板新建、复制全文、创建副本与宽屏自适应网格
 class DraftListPage extends StatefulWidget {
   const DraftListPage({super.key});
 
@@ -12,17 +18,12 @@ class DraftListPage extends StatefulWidget {
   State<DraftListPage> createState() => _DraftListPageState();
 }
 
-enum _SortMode { updatedDesc, updatedAsc, titleAsc, titleDesc }
-
 class _DraftListPageState extends State<DraftListPage> {
+  final TextEditingController _searchController = TextEditingController();
   List<DraftModel> _drafts = [];
-  List<DraftModel> _filtered = [];
   bool _loading = true;
-  bool _searching = false;
-  final _searchController = TextEditingController();
-  _SortMode _sortMode = _SortMode.updatedDesc;
-  bool _selectMode = false;
-  final Set<int> _selectedIds = {};
+  String _query = '';
+  _DraftSort _sort = _DraftSort.recent;
 
   @override
   void initState() {
@@ -37,382 +38,606 @@ class _DraftListPageState extends State<DraftListPage> {
   }
 
   Future<void> _loadDrafts() async {
-    try {
-      final drafts = await DatabaseHelper.getAllDrafts();
-      if (mounted) {
-        setState(() {
-          _drafts = drafts;
-          _filtered = _applySort(_applySearch(drafts));
-          _loading = false;
-        });
-      }
-    } catch (_) {
-      if (mounted) setState(() => _loading = false);
-    }
-  }
-
-  List<DraftModel> _applySearch(List<DraftModel> list) {
-    final q = _searchController.text.trim().toLowerCase();
-    if (q.isEmpty) return list;
-    return list.where((d) =>
-      d.title.toLowerCase().contains(q) ||
-      d.content.toLowerCase().contains(q)
-    ).toList();
-  }
-
-  List<DraftModel> _applySort(List<DraftModel> list) {
-    final sorted = List<DraftModel>.from(list);
-    switch (_sortMode) {
-      case _SortMode.updatedDesc:
-        sorted.sort((a, b) => b.lastModifyTime.compareTo(a.lastModifyTime));
-      case _SortMode.updatedAsc:
-        sorted.sort((a, b) => a.lastModifyTime.compareTo(b.lastModifyTime));
-      case _SortMode.titleAsc:
-        sorted.sort((a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
-      case _SortMode.titleDesc:
-        sorted.sort((a, b) => b.title.toLowerCase().compareTo(a.title.toLowerCase()));
-    }
-    return sorted;
-  }
-
-  void _onSearch(String _) {
+    final list = await DatabaseHelper.getAllDrafts();
+    if (!mounted) return;
     setState(() {
-      _filtered = _applySort(_applySearch(_drafts));
+      _drafts = list;
+      _loading = false;
     });
   }
 
-  void _deleteDraft(int draftId) {
-    DatabaseHelper.deleteDraft(draftId);
-    setState(() {
-      _drafts.removeWhere((d) => d.draftId == draftId);
-      _filtered = _applySort(_applySearch(_drafts));
-    });
+  List<DraftModel> get _filteredDrafts {
+    final q = _query.trim().toLowerCase();
+    final list = q.isEmpty
+        ? List<DraftModel>.from(_drafts)
+        : _drafts.where((d) {
+            return d.title.toLowerCase().contains(q) ||
+                d.content.toLowerCase().contains(q);
+          }).toList();
+
+    switch (_sort) {
+      case _DraftSort.recent:
+        list.sort((a, b) => b.lastModifyTime.compareTo(a.lastModifyTime));
+        break;
+      case _DraftSort.title:
+        list.sort((a, b) => a.title.compareTo(b.title));
+        break;
+      case _DraftSort.length:
+        list.sort((a, b) => _wordCount(b.content).compareTo(_wordCount(a.content)));
+        break;
+    }
+    return list;
   }
 
-  void _batchDelete() {
-    if (_selectedIds.isEmpty) return;
-    showDialog(
-      context: context,
-      builder: (ctx) => AppGlassAlertDialog(
-        title: const Text('确认删除'),
-        content: Text('确定删除选中的 ${_selectedIds.length} 篇草稿？'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
-          TextButton(
-            onPressed: () async {
-              for (final id in _selectedIds) {
-                await DatabaseHelper.deleteDraft(id);
-              }
-              if (mounted) {
-                setState(() {
-                  _selectMode = false;
-                  _selectedIds.clear();
-                });
-                _loadDrafts();
-              }
-              if (ctx.mounted) Navigator.pop(ctx);
-            },
-            child: const Text('删除', style: TextStyle(color: Colors.red)),
-          ),
-        ],
-      ),
-    );
+  int _wordCount(String s) => s.replaceAll(RegExp(r'\s+'), '').length;
+
+  int get _totalWords =>
+      _drafts.fold<int>(0, (sum, d) => sum + _wordCount(d.content));
+
+  String _formatRelativeTime(int millis) {
+    final dt = DateTime.fromMillisecondsSinceEpoch(millis);
+    final diff = DateTime.now().difference(dt);
+    if (diff.inMinutes < 1) return '刚刚';
+    if (diff.inHours < 1) return '${diff.inMinutes} 分钟前';
+    if (diff.inDays < 1) return '${diff.inHours} 小时前';
+    if (diff.inDays < 7) return '${diff.inDays} 天前';
+    return '${dt.year}/${dt.month.toString().padLeft(2, '0')}/${dt.day.toString().padLeft(2, '0')}';
   }
 
-  void _showSortMenu() {
-    showAppGlassBottomSheet(
-      context: context,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-      ),
-      builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 12),
-              child: Text('排序方式', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
-            ),
-            _sortOption(ctx, '最近修改', _SortMode.updatedDesc, Icons.access_time),
-            _sortOption(ctx, '最早修改', _SortMode.updatedAsc, Icons.access_time),
-            _sortOption(ctx, '标题 A-Z', _SortMode.titleAsc, Icons.sort_by_alpha),
-            _sortOption(ctx, '标题 Z-A', _SortMode.titleDesc, Icons.sort_by_alpha),
-            const SizedBox(height: 8),
-          ],
+  void _openEditor({DraftModel? draft, ScpDraftTemplate? template}) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => DraftEditPage(
+          draft: draft,
+          initialTemplate: template,
+          onSaved: _loadDrafts,
         ),
       ),
     );
   }
 
-  Widget _sortOption(BuildContext ctx, String label, _SortMode mode, IconData icon) {
-    final active = _sortMode == mode;
-    return AppGlassListTile(
-      leading: Icon(icon, color: active ? Theme.of(ctx).colorScheme.primary : null),
-      title: Text(label, style: TextStyle(
-        fontWeight: active ? FontWeight.w600 : null,
-        color: active ? Theme.of(ctx).colorScheme.primary : null,
-      )),
-      trailing: active ? Icon(Icons.check, color: Theme.of(ctx).colorScheme.primary) : null,
-      onTap: () {
-        setState(() => _sortMode = mode);
-        _onSearch('');
-        Navigator.pop(ctx);
+  Future<void> _showTemplateCreateSheet() async {
+    final picked = await showAppGlassBottomSheet<ScpDraftTemplate>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) {
+        final cs = Theme.of(ctx).colorScheme;
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '从 SCP 模板新建草稿',
+                        style: Theme.of(ctx)
+                            .textTheme
+                            .titleMedium
+                            ?.copyWith(fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                    AppGlassIconButton(
+                      icon: const Icon(Icons.close, size: 20),
+                      onPressed: () => Navigator.pop(ctx),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                HigGroupedSection(
+                  dividerIndent: 52,
+                  children: [
+                    for (final tpl in ScpDraftTemplate.presets)
+                      AppGlassListTile(
+                        leading: Icon(tpl.icon, color: cs.primary),
+                        title: Text(
+                          tpl.name,
+                          style: const TextStyle(fontWeight: FontWeight.w500),
+                        ),
+                        subtitle: Text(
+                          tpl.subtitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        trailing: const Icon(Icons.chevron_right, size: 20),
+                        onTap: () => Navigator.pop(ctx, tpl),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        );
       },
+    );
+    if (picked != null && mounted) {
+      _openEditor(template: picked);
+    }
+  }
+
+  Future<void> _duplicateDraft(DraftModel draft) async {
+    final copy = DraftModel(
+      draftId: DateTime.now().millisecondsSinceEpoch,
+      lastModifyTime: DateTime.now().millisecondsSinceEpoch,
+      title: '${draft.title.isEmpty ? '无标题草稿' : draft.title}（副本）',
+      content: draft.content,
+    );
+    await DatabaseHelper.saveDraft(copy);
+    await _loadDrafts();
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('已创建草稿副本'),
+          duration: Duration(milliseconds: 1400),
+        ),
+      );
+    }
+  }
+
+  void _copyDraft(DraftModel draft) {
+    final title = draft.title.trim();
+    final combined = title.isEmpty ? draft.content : '$title\n\n${draft.content}';
+    Clipboard.setData(ClipboardData(text: combined));
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('已复制草稿全文'),
+        duration: Duration(milliseconds: 1400),
+      ),
     );
   }
 
-  void _snack(String msg) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+  Future<bool> _confirmDelete(DraftModel draft) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AppGlassAlertDialog(
+        title: const Text('删除草稿'),
+        content: Text(
+          '确定删除「${draft.title.isEmpty ? '无标题草稿' : draft.title}」吗？此操作无法撤销。',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('取消'),
+          ),
+          AppGlassFilledButton(
+            label: '删除',
+            height: 40,
+            onPressed: () => Navigator.pop(ctx, true),
+          ),
+        ],
+      ),
+    );
+    if (ok == true) {
+      await DatabaseHelper.deleteDraft(draft.draftId);
+      await _loadDrafts();
+      return true;
+    }
+    return false;
   }
+
+  void _onSortSelected(String value) {
+    setState(() {
+      _sort = switch (value) {
+        'title' => _DraftSort.title,
+        'length' => _DraftSort.length,
+        _ => _DraftSort.recent,
+      };
+    });
+  }
+
+  String get _sortLabel => switch (_sort) {
+        _DraftSort.recent => '最近修改',
+        _DraftSort.title => '标题排序',
+        _DraftSort.length => '字数优先',
+      };
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final glass = context.liquidGlass.enabled;
+    final items = _filteredDrafts;
+
     return Scaffold(
+      backgroundColor:
+          glass ? Colors.transparent : HIG.groupedBg(theme.brightness),
       appBar: AppGlassAppBar(
-        title: _searching
-            ? AppGlassTextField(
-                controller: _searchController,
-                autofocus: true,
-                decoration: const InputDecoration(
-                  hintText: '搜索草稿…',
-                  border: InputBorder.none,
-                ),
-                onChanged: _onSearch,
-              )
-            : Text(_selectMode ? '已选 ${_selectedIds.length} 项' : '草稿箱'),
+        title: const Text('草稿箱'),
         actions: [
-          if (_selectMode) ...[
-            AppGlassIconButton(
-              icon: const Icon(Icons.delete, color: Colors.red),
-              tooltip: '批量删除',
-              onPressed: _batchDelete,
-            ),
-            AppGlassIconButton(
-              icon: const Icon(Icons.close),
-              tooltip: '取消选择',
-              onPressed: () => setState(() {
-                _selectMode = false;
-                _selectedIds.clear();
-              }),
-            ),
-          ] else ...[
-            AppGlassIconButton(
-              icon: const Icon(Icons.search),
-              tooltip: '搜索',
-              onPressed: () => setState(() => _searching = !_searching),
-            ),
-            AppGlassIconButton(
-              icon: const Icon(Icons.sort),
-              tooltip: '排序',
-              onPressed: _showSortMenu,
-            ),
-            AppGlassIconButton(
-              icon: const Icon(Icons.add),
-              tooltip: '新建草稿',
-              onPressed: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => DraftEditPage(onSaved: _loadDrafts),
-                  ),
-                );
-              },
-            ),
-          ],
+          AppGlassMenuButton(
+            icon: Icons.sort_rounded,
+            tooltip: '排序方式',
+            onSelected: _onSortSelected,
+            entries: [
+              AppGlassMenuEntry(
+                'recent',
+                _sort == _DraftSort.recent ? '✓ 按最近修改' : '按最近修改',
+                icon: Icons.schedule_rounded,
+              ),
+              AppGlassMenuEntry(
+                'title',
+                _sort == _DraftSort.title ? '✓ 按标题排序' : '按标题排序',
+                icon: Icons.sort_by_alpha_rounded,
+              ),
+              AppGlassMenuEntry(
+                'length',
+                _sort == _DraftSort.length ? '✓ 按字数排序' : '按字数排序',
+                icon: Icons.format_list_numbered_rounded,
+              ),
+            ],
+          ),
+          AppGlassIconButton(
+            icon: const Icon(Icons.auto_awesome_mosaic_outlined, size: 20),
+            tooltip: '从模板新建',
+            onPressed: _showTemplateCreateSheet,
+          ),
+          AppGlassIconButton(
+            icon: const Icon(Icons.add_rounded, size: 22),
+            tooltip: '新建草稿',
+            onPressed: () => _openEditor(),
+          ),
+          const SizedBox(width: 4),
         ],
       ),
       body: _loading
           ? const Center(child: AppGlassCircularProgressIndicator())
-          : _filtered.isEmpty
-              ? Center(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(
-                        _searchController.text.isNotEmpty
-                            ? Icons.search_off
-                            : Icons.edit_note,
-                        size: 56,
-                        color: Colors.grey.shade300,
+          : _drafts.isEmpty
+              ? _buildEmptyState(context, cs)
+              : Column(
+                  children: [
+                    HigContentContainer(
+                      maxWidth: context.higWideMaxWidth,
+                      padding: EdgeInsets.fromLTRB(
+                        context.higHorizontalMargin,
+                        10,
+                        context.higHorizontalMargin,
+                        8,
                       ),
-                      const SizedBox(height: 16),
-                      Text(
-                        _searchController.text.isNotEmpty
-                            ? '未找到匹配的草稿'
-                            : '还没有草稿',
-                        style: TextStyle(color: Colors.grey.shade500),
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        _searchController.text.isNotEmpty
-                            ? '试试其他关键词'
-                            : '点击右下角 + 新建一篇',
-                        style: TextStyle(
-                            fontSize: 13, color: Colors.grey.shade400),
-                      ),
-                      if (_searchController.text.isEmpty) ...[
-                        const SizedBox(height: 24),
-                        AppGlassFilledButton(
-                          onPressed: () {
-                            Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (_) =>
-                                    DraftEditPage(onSaved: _loadDrafts),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          AppGlassTextField(
+                            controller: _searchController,
+                            decoration: InputDecoration(
+                              hintText: '搜索草稿标题或正文…',
+                              prefixIcon: const Icon(Icons.search, size: 20),
+                              suffixIcon: _query.isNotEmpty
+                                  ? IconButton(
+                                      icon: const Icon(Icons.close, size: 18),
+                                      onPressed: () {
+                                        _searchController.clear();
+                                        setState(() => _query = '');
+                                      },
+                                    )
+                                  : null,
+                              border: const OutlineInputBorder(),
+                              isDense: true,
+                            ),
+                            onChanged: (v) => setState(() => _query = v),
+                          ),
+                          const SizedBox(height: 10),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  '共 ${_drafts.length} 篇草稿 · 累计 $_totalWords 字 · $_sortLabel',
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    color: cs.onSurfaceVariant,
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
                               ),
-                            );
-                          },
-                          icon: Icons.add,
-                          label: '新建草稿',
+                              const SizedBox(width: 8),
+                              AppGlassActionChip(
+                                avatar: Icon(
+                                  Icons.auto_awesome_mosaic_outlined,
+                                  size: 14,
+                                  color: cs.primary,
+                                ),
+                                label: const Text(
+                                  '模板新建',
+                                  style: TextStyle(fontSize: 12.5),
+                                ),
+                                onPressed: _showTemplateCreateSheet,
+                                visualDensity: VisualDensity.compact,
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                    Expanded(
+                      child: items.isEmpty
+                          ? Center(
+                              child: Text(
+                                '没有匹配「$_query」的草稿',
+                                style: TextStyle(color: cs.onSurfaceVariant),
+                              ),
+                            )
+                          : _buildAdaptiveDrafts(context, items),
+                    ),
+                  ],
+                ),
+    );
+  }
+
+  Widget _buildEmptyState(BuildContext context, ColorScheme cs) {
+    return Center(
+      child: HigContentContainer(
+        maxWidth: 420,
+        child: GlassCard(
+          padding: const EdgeInsets.fromLTRB(24, 28, 24, 26),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 60,
+                height: 60,
+                decoration: BoxDecoration(
+                  color: cs.primary.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(18),
+                ),
+                child: Icon(
+                  Icons.edit_note_rounded,
+                  size: 32,
+                  color: cs.primary,
+                ),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                '暂无草稿',
+                style: Theme.of(context)
+                    .textTheme
+                    .titleMedium
+                    ?.copyWith(fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                '记录灵感、起草 SCP 项目档案或实验记录，支持 Wikidot 语法快捷插入与实时预览。',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 13.5,
+                  color: cs.onSurfaceVariant,
+                  height: 1.5,
+                ),
+              ),
+              const SizedBox(height: 20),
+              Wrap(
+                spacing: 10,
+                runSpacing: 10,
+                alignment: WrapAlignment.center,
+                children: [
+                  AppGlassFilledButton(
+                    label: '新建空白草稿',
+                    icon: Icons.add_rounded,
+                    onPressed: () => _openEditor(),
+                  ),
+                  AppGlassOutlinedButton(
+                    label: '从 SCP 模板创建',
+                    icon: Icons.auto_awesome_mosaic_outlined,
+                    onPressed: _showTemplateCreateSheet,
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildAdaptiveDrafts(BuildContext context, List<DraftModel> items) {
+    final marginH = context.higHorizontalMargin;
+    final cols = context.higCardGridColumns;
+
+    return Align(
+      alignment: Alignment.topCenter,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: context.higWideMaxWidth),
+        child: cols <= 1
+            ? ListView.separated(
+                physics: const BouncingScrollPhysics(),
+                padding: EdgeInsets.fromLTRB(marginH, 4, marginH, 32),
+                itemCount: items.length,
+                separatorBuilder: (_, __) => const SizedBox(height: 10),
+                itemBuilder: (ctx, idx) {
+                  final d = items[idx];
+                  return Dismissible(
+                    key: ValueKey('draft_${d.draftId}'),
+                    direction: DismissDirection.endToStart,
+                    confirmDismiss: (_) => _confirmDelete(d),
+                    background: Container(
+                      alignment: Alignment.centerRight,
+                      padding: const EdgeInsets.only(right: 22),
+                      decoration: BoxDecoration(
+                        color: Theme.of(ctx).colorScheme.error,
+                        borderRadius: BorderRadius.circular(
+                          context.liquidGlass.enabled ? 24 : HIG.cardRadius,
                         ),
-                      ],
+                      ),
+                      child: Icon(
+                        Icons.delete_outline,
+                        color: Theme.of(ctx).colorScheme.onError,
+                      ),
+                    ),
+                    child: _buildDraftCard(ctx, d, isGrid: false),
+                  );
+                },
+              )
+            : GridView.builder(
+                physics: const BouncingScrollPhysics(),
+                padding: EdgeInsets.fromLTRB(marginH, 4, marginH, 32),
+                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: cols,
+                  crossAxisSpacing: 12,
+                  mainAxisSpacing: 12,
+                  mainAxisExtent: 146,
+                ),
+                itemCount: items.length,
+                itemBuilder: (ctx, idx) =>
+                    _buildDraftCard(ctx, items[idx], isGrid: true),
+              ),
+      ),
+    );
+  }
+
+  Widget _buildDraftCard(
+    BuildContext context,
+    DraftModel draft, {
+    required bool isGrid,
+  }) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final words = _wordCount(draft.content);
+    final title = draft.title.trim().isEmpty ? '无标题草稿' : draft.title.trim();
+    final preview = draft.content
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+
+    return GlassCard(
+      padding: EdgeInsets.zero,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(
+          context.liquidGlass.enabled ? 24 : HIG.cardRadius,
+        ),
+        onTap: () => _openEditor(draft: draft),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 10, 14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: isGrid ? MainAxisSize.max : MainAxisSize.min,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: 2),
+                      child: Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w600,
+                          fontSize: 16,
+                        ),
+                      ),
+                    ),
+                  ),
+                  AppGlassMenuButton(
+                    icon: Icons.more_horiz_rounded,
+                    iconSize: 19,
+                    tooltip: '草稿操作',
+                    onSelected: (v) {
+                      switch (v) {
+                        case 'edit':
+                          _openEditor(draft: draft);
+                          break;
+                        case 'copy':
+                          _copyDraft(draft);
+                          break;
+                        case 'dup':
+                          _duplicateDraft(draft);
+                          break;
+                        case 'delete':
+                          _confirmDelete(draft);
+                          break;
+                      }
+                    },
+                    entries: const [
+                      AppGlassMenuEntry('edit', '打开编辑', icon: Icons.edit_outlined),
+                      AppGlassMenuEntry('copy', '复制全文', icon: Icons.copy_rounded),
+                      AppGlassMenuEntry('dup', '创建副本', icon: Icons.file_copy_outlined),
+                      AppGlassMenuEntry.divider(),
+                      AppGlassMenuEntry(
+                        'delete',
+                        '删除草稿',
+                        icon: Icons.delete_outline,
+                        isDestructive: true,
+                      ),
                     ],
                   ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              if (isGrid)
+                Expanded(
+                  child: Text(
+                    preview.isEmpty ? '（空白内容）' : preview,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      color: cs.onSurfaceVariant,
+                      height: 1.45,
+                    ),
+                  ),
                 )
-              : RefreshIndicator(
-                  onRefresh: _loadDrafts,
-                  child: ListView.builder(
-                    padding: const EdgeInsets.only(bottom: 16),
-                    itemCount: _filtered.length,
-                    itemBuilder: (context, i) {
-                      final draft = _filtered[i];
-                      final selected = _selectedIds.contains(draft.draftId);
-                      return Dismissible(
-                        key: Key('draft_${draft.draftId}'),
-                        direction: DismissDirection.endToStart,
-                        background: Container(
-                          alignment: Alignment.centerRight,
-                          padding: const EdgeInsets.only(right: 20),
-                          color: Colors.red,
-                          child: const Icon(Icons.delete, color: Colors.white),
-                        ),
-                        onDismissed: (_) {
-                          _deleteDraft(draft.draftId);
-                          _snack('草稿已删除');
-                        },
-                        child: AppGlassListTile(
-                          selected: selected,
-                          leading: CircleAvatar(
-                            backgroundColor: cs.primaryContainer,
-                            child: Icon(
-                              draft.content.isEmpty
-                                  ? Icons.description_outlined
-                                  : Icons.article_outlined,
-                              size: 20,
-                              color: cs.onPrimaryContainer,
-                            ),
-                          ),
-                          title: Text(
-                            draft.title.isNotEmpty ? draft.title : '无标题',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontWeight: draft.title.isEmpty
-                                  ? FontWeight.normal
-                                  : FontWeight.w500,
-                              color: draft.title.isEmpty
-                                  ? cs.onSurface.withValues(alpha: 0.5)
-                                  : null,
-                            ),
-                          ),
-                          subtitle: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              if (draft.contentPreview.isNotEmpty)
-                                Padding(
-                                  padding: const EdgeInsets.only(bottom: 2),
-                                  child: Text(
-                                    draft.contentPreview,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 13,
-                                      color: cs.onSurfaceVariant,
-                                    ),
-                                  ),
-                                ),
-                              Row(
-                                children: [
-                                  Text(
-                                    draft.relativeTime,
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      color: cs.onSurface.withValues(alpha: 0.4),
-                                    ),
-                                  ),
-                                  if (draft.charCount > 0) ...[
-                                    const SizedBox(width: 8),
-                                    Text(
-                                      '${draft.charCount}字',
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        color: cs.onSurface.withValues(alpha: 0.3),
-                                      ),
-                                    ),
-                                  ],
-                                ],
-                              ),
-                            ],
-                          ),
-                          trailing: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              if (_selectMode)
-                                AppGlassCheckbox(
-                                  value: selected,
-                                  onChanged: (v) {
-                                    setState(() {
-                                      if (v == true) {
-                                        _selectedIds.add(draft.draftId);
-                                      } else {
-                                        _selectedIds.remove(draft.draftId);
-                                      }
-                                      if (_selectedIds.isEmpty) {
-                                        _selectMode = false;
-                                      }
-                                    });
-                                  },
-                                )
-                              else
-                                const Icon(Icons.chevron_right, size: 18),
-                            ],
-                          ),
-                          onTap: () {
-                            if (_selectMode) {
-                              setState(() {
-                                if (selected) {
-                                  _selectedIds.remove(draft.draftId);
-                                  if (_selectedIds.isEmpty) _selectMode = false;
-                                } else {
-                                  _selectedIds.add(draft.draftId);
-                                }
-                              });
-                            } else {
-                              Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (_) => DraftEditPage(
-                                    draft: draft,
-                                    onSaved: _loadDrafts,
-                                  ),
-                                ),
-                              );
-                            }
-                          },
-                          onLongPress: () {
-                            if (!_selectMode) {
-                              setState(() {
-                                _selectMode = true;
-                                _selectedIds.add(draft.draftId);
-                              });
-                            }
-                          },
-                        ),
-                      );
-                    },
+              else
+                Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: Text(
+                    preview.isEmpty ? '（空白内容）' : preview,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      color: cs.onSurfaceVariant,
+                      height: 1.45,
+                    ),
                   ),
                 ),
+              const SizedBox(height: 10),
+              Padding(
+                padding: const EdgeInsets.only(right: 6),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.schedule_rounded,
+                      size: 13.5,
+                      color: cs.onSurfaceVariant.withValues(alpha: 0.75),
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      _formatRelativeTime(draft.lastModifyTime),
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: cs.onSurfaceVariant.withValues(alpha: 0.85),
+                      ),
+                    ),
+                    const Spacer(),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 2.5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: cs.primary.withValues(alpha: 0.1),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        '$words 字',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: cs.primary,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

@@ -1,10 +1,155 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../core/ai/ai_models.dart';
 import '../../core/ai/ai_service.dart';
+import '../../core/theme/app_theme.dart';
+import '../../core/theme/hig_layout.dart';
 import '../../core/theme/liquid_glass.dart';
 
-/// AI 设置主页 —— 总开关 / 供应商 / 功能 / 阅读上下文
+/// 通用 HIG/液态玻璃选择器弹窗行：替代原生 DropdownButtonFormField，
+/// 在默认主题与液态玻璃主题下保持一致的 iOS Inset Grouped 风格。
+class _HigPickerTile<T> extends StatelessWidget {
+  const _HigPickerTile({
+    required this.title,
+    required this.valueLabel,
+    required this.options,
+    required this.currentValue,
+    required this.onSelected,
+    this.leadingIcon,
+    this.sheetTitle,
+  });
+
+  final String title;
+  final String valueLabel;
+  final List<({T value, String label, String? subtitle})> options;
+  final T currentValue;
+  final ValueChanged<T> onSelected;
+  final IconData? leadingIcon;
+  final String? sheetTitle;
+
+  Future<void> _openSheet(BuildContext context) async {
+    final picked = await showAppGlassBottomSheet<T>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) {
+        final cs = Theme.of(ctx).colorScheme;
+        return SafeArea(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.sizeOf(ctx).height * 0.7,
+            ),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          sheetTitle ?? title,
+                          style: Theme.of(ctx)
+                              .textTheme
+                              .titleMedium
+                              ?.copyWith(fontWeight: FontWeight.w600),
+                        ),
+                      ),
+                      AppGlassIconButton(
+                        icon: const Icon(Icons.close, size: 20),
+                        onPressed: () => Navigator.pop(ctx),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Flexible(
+                    child: SingleChildScrollView(
+                      physics: const BouncingScrollPhysics(),
+                      child: HigGroupedSection(
+                        dividerIndent: 16,
+                        children: [
+                          for (final opt in options)
+                            AppGlassListTile(
+                              title: Text(
+                                opt.label,
+                                style: TextStyle(
+                                  fontWeight: opt.value == currentValue
+                                      ? FontWeight.w600
+                                      : FontWeight.w400,
+                                ),
+                              ),
+                              subtitle: opt.subtitle == null
+                                  ? null
+                                  : Text(
+                                      opt.subtitle!,
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                              trailing: opt.value == currentValue
+                                  ? Icon(
+                                      Icons.check_rounded,
+                                      color: cs.primary,
+                                      size: 20,
+                                    )
+                                  : null,
+                              onTap: () => Navigator.pop(ctx, opt.value),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+    if (picked != null) {
+      onSelected(picked);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return AppGlassListTile(
+      leading: leadingIcon != null ? Icon(leadingIcon, color: cs.primary) : null,
+      title: Text(title, style: const TextStyle(fontWeight: FontWeight.w500)),
+      trailing: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 190),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(
+              child: Text(
+                valueLabel,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 14,
+                  color: cs.onSurfaceVariant,
+                ),
+              ),
+            ),
+            const SizedBox(width: 4),
+            Icon(
+              Icons.unfold_more_rounded,
+              size: 18,
+              color: cs.onSurfaceVariant,
+            ),
+          ],
+        ),
+      ),
+      onTap: () => _openSheet(context),
+    );
+  }
+}
+
+/// AI 阅读助手设置页：采用 Apple HIG Inset Grouped 分组布局，
+/// 完整覆盖液态玻璃与默认主题，并支持横屏/大屏双栏自适应。
 class AiSettingsPage extends StatefulWidget {
   const AiSettingsPage({super.key});
 
@@ -13,318 +158,733 @@ class AiSettingsPage extends StatefulWidget {
 }
 
 class _AiSettingsPageState extends State<AiSettingsPage> {
-  final AiSettings _s = AiSettingsStore.reload();
-
-  Future<void> _persist() async {
-    await AiSettingsStore.save(_s);
-    if (mounted) setState(() {});
-  }
+  late AiSettings _settings;
 
   @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return Scaffold(
-      appBar: AppGlassAppBar(title: const Text('AI 设置')),
-      body: ListView(
-        padding: const EdgeInsets.only(bottom: 32),
-        children: [
-          AppGlassSwitchTile(
-            title: const Text('启用 AI 功能'),
-            subtitle: const Text('总开关:关闭后隐藏所有 AI 入口。应用不内置任何 AI 服务,密钥由你自行配置'),
-            value: _s.masterEnabled,
-            onChanged: (v) {
-              _s.masterEnabled = v;
-              _persist();
-            },
-          ),
-          const Divider(),
-          _sectionHeader(context, '供应商', onAdd: _addProvider),
-          if (_s.providers.isEmpty)
-            _hintCard(context, Icons.extension, '尚未配置 AI 供应商',
-                '点击右上角「添加」新建一个供应商,填入 API 地址、密钥与模型。支持 OpenAI 兼容接口、Anthropic Claude 与 Google Gemini。')
-          else
-            ReorderableListView(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              onReorder: (oldI, newI) {
-                setState(() {
-                  if (newI > oldI) newI -= 1;
-                  final item = _s.providers.removeAt(oldI);
-                  _s.providers.insert(newI, item);
-                });
-                _persist();
-              },
-              children: [
-                for (final p in _s.providers)
-                  AppGlassListTile(
-                    key: ValueKey(p.id),
-                    leading: Icon(
-                      p.type == AiProviderType.openai
-                          ? Icons.hub
-                          : p.type == AiProviderType.claude
-                              ? Icons.auto_awesome
-                              : Icons.diamond_outlined,
-                      color: p.enabled ? cs.primary : cs.outlineVariant,
-                    ),
-                    title:
-                        Text(p.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-                    subtitle: Text(
-                      '${p.type.label} · ${p.model.trim().isEmpty ? "未填模型" : p.model.trim()}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    trailing: AppGlassSwitch(
-                        value: p.enabled,
-                        onChanged: (v) {
-                          p.enabled = v;
-                          _persist();
-                        }),
-                    onTap: () => _editProvider(p),
-                  ),
-              ],
-            ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
-            child: Text(
-              '长按拖动可排序;自由对话默认使用最上方的启用供应商。',
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(color: cs.outline),
-            ),
-          ),
-          const Divider(),
-          _sectionHeader(context, '功能', onAdd: _addCustomFeature),
-          if (_s.features.isEmpty)
-            _hintCard(
-                context, Icons.tune, '没有可用功能', '添加自定义功能后,会显示为阅读页 AI 助手里的快捷操作。')
-          else ...[
-            for (final f in _s.features.where((f) => f.id == 'chat'))
-              AppGlassListTile(
-                leading: Icon(_featureIcon(f.id),
-                    color: _s.resolveFeatureProvider(f) != null
-                        ? cs.primary
-                        : cs.outlineVariant),
-                title: Text(f.name),
-                subtitle: Text(_featureSubtitle(f),
-                    maxLines: 1, overflow: TextOverflow.ellipsis),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => _editFeature(f),
-              ),
-            for (final f in _s.features.where((f) => f.id != 'chat'))
-              AppGlassListTile(
-                leading: Icon(_featureIcon(f.id),
-                    color: f.enabled ? cs.primary : cs.outlineVariant),
-                title: Text(f.name),
-                subtitle: Text(_featureSubtitle(f),
-                    maxLines: 1, overflow: TextOverflow.ellipsis),
-                trailing: AppGlassSwitch(
-                    value: f.enabled,
-                    onChanged: (v) {
-                      f.enabled = v;
-                      _persist();
-                    }),
-                onTap: () => _editFeature(f),
-                onLongPress: f.builtin ? null : () => _deleteFeature(f),
-              ),
-          ],
-          const Divider(),
-          _sectionHeader(context, '阅读上下文'),
-          AppGlassListTile(
-            title: Text('正文携带上限 · ${_s.contextMaxChars} 字'),
-            subtitle: AppGlassSlider(
-              min: 1000,
-              max: 30000,
-              divisions: 58,
-              label: '${_s.contextMaxChars}',
-              value: _s.contextMaxChars.clamp(1000, 30000).toDouble(),
-              onChanged: (v) =>
-                  setState(() => _s.contextMaxChars = (v / 500).round() * 500),
-              onChangeEnd: (_) => _persist(),
-            ),
-          ),
-          AppGlassSwitchTile(
-            title: const Text('附带文档标题'),
-            subtitle: const Text('在提示词的 {title} 占位符及上下文中注入当前文档标题'),
-            value: _s.includeTitle,
-            onChanged: (v) {
-              _s.includeTitle = v;
-              _persist();
-            },
-          ),
-          const SizedBox(height: 16),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Text(
-              '· 所有配置仅保存在本机;API Key 只会发送到你填写的地址。\n'
-              '· 内置功能的提示词都可以修改;长按自定义功能可删除。\n'
-              '· 若接口较慢或超额,可调低正文携带上限以减少 token 消耗。',
-              style: Theme.of(context)
-                  .textTheme
-                  .bodySmall
-                  ?.copyWith(color: cs.outline),
-            ),
-          ),
-        ],
-      ),
-    );
+  void initState() {
+    super.initState();
+    _settings = AiSettingsStore.loadSync();
   }
 
-  String _featureSubtitle(AiFeatureConfig f) {
-    if (f.id != 'chat' && !f.enabled) return '已停用';
-    final p = _s.resolveFeatureProvider(f);
-    if (p == null) return '未配置可用供应商';
-    final model = f.model.trim().isNotEmpty ? f.model.trim() : p.model.trim();
-    final tag = f.providerId.isEmpty ? '默认(${p.name})' : p.name;
-    final mode = switch (f.contextMode) {
-      'tool' => '工具读取',
-      'none' => '不带正文',
-      _ => '注入正文',
-    };
-    return '$tag · ${model.isEmpty ? "未填模型" : model} · $mode';
+  Future<void> _persist() async {
+    setState(() {});
+    await AiSettingsStore.save(_settings);
   }
 
-  IconData _featureIcon(String id) => switch (id) {
-        'summary' => Icons.summarize_outlined,
-        'translate' => Icons.translate,
-        'explain' => Icons.menu_book_outlined,
-        'chat' => Icons.forum_outlined,
-        _ => Icons.bolt_outlined,
-      };
+  String _providerStatusText(AiProviderConfig p) {
+    final parts = <String>[p.type.label];
+    if (p.model.trim().isNotEmpty) parts.add(p.model.trim());
+    if (p.baseUrl.trim().isEmpty) parts.add('未填接口地址');
+    if (p.apiKey.trim().isEmpty) parts.add('未填密钥');
+    return parts.join(' · ');
+  }
 
-  // ═══ 导航 ═══
+  // ── 供应商操作 ──
 
   Future<void> _addProvider() async {
-    final result = await Navigator.push<_ProviderEditResult>(
-        context, MaterialPageRoute(builder: (_) => const _ProviderEditPage()));
-    if (result == null || result.deleted) return;
-    _s.providers.add(result.provider);
+    final picked = await showAppGlassBottomSheet<AiProviderType>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) {
+        final cs = Theme.of(ctx).colorScheme;
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '选择接口协议',
+                        style: Theme.of(ctx)
+                            .textTheme
+                            .titleMedium
+                            ?.copyWith(fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                    AppGlassIconButton(
+                      icon: const Icon(Icons.close, size: 20),
+                      onPressed: () => Navigator.pop(ctx),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                HigGroupedSection(
+                  dividerIndent: 52,
+                  children: [
+                    for (final t in AiProviderType.values)
+                      AppGlassListTile(
+                        leading: Icon(_typeIcon(t), color: cs.primary),
+                        title: Text(
+                          t.label,
+                          style: const TextStyle(fontWeight: FontWeight.w500),
+                        ),
+                        subtitle: Text(
+                          _typeHint(t),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        trailing: const Icon(Icons.chevron_right, size: 20),
+                        onTap: () => Navigator.pop(ctx, t),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+    if (picked == null || !mounted) return;
+    final draft = AiProviderConfig(
+      id: 'p_${DateTime.now().millisecondsSinceEpoch}',
+      name: _defaultProviderName(picked),
+      type: picked,
+      baseUrl: picked.baseUrlHint,
+      apiKey: '',
+      model: '',
+    );
+    final edited = await Navigator.push<AiProviderConfig>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => _ProviderEditPage(initial: draft, isNew: true),
+      ),
+    );
+    if (edited == null || !mounted) return;
+    _settings.providers.add(edited);
     await _persist();
   }
 
   Future<void> _editProvider(AiProviderConfig p) async {
-    final result = await Navigator.push<_ProviderEditResult>(context,
-        MaterialPageRoute(builder: (_) => _ProviderEditPage(existing: p)));
-    if (result == null) return;
-    if (result.deleted) {
-      _s.providers.removeWhere((e) => e.id == p.id);
-      // 解除功能绑定
-      for (final f in _s.features) {
-        if (f.providerId == p.id) f.providerId = '';
-      }
-    } else {
-      final i = _s.providers.indexWhere((e) => e.id == p.id);
-      if (i >= 0) _s.providers[i] = result.provider;
+    final edited = await Navigator.push<AiProviderConfig>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => _ProviderEditPage(initial: p.copy(), isNew: false),
+      ),
+    );
+    if (edited == null || !mounted) return;
+    final idx = _settings.providers.indexWhere((x) => x.id == p.id);
+    if (idx >= 0) {
+      _settings.providers[idx] = edited;
+      await _persist();
+    }
+  }
+
+  Future<void> _deleteProvider(AiProviderConfig p) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AppGlassAlertDialog(
+        title: const Text('删除供应商'),
+        content: Text('确定删除「${p.name}」吗？'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('取消'),
+          ),
+          AppGlassFilledButton(
+            label: '删除',
+            height: 40,
+            onPressed: () => Navigator.pop(ctx, true),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    _settings.providers.removeWhere((x) => x.id == p.id);
+    for (final f in _settings.features) {
+      if (f.providerId == p.id) f.providerId = '';
     }
     await _persist();
   }
 
-  Future<void> _addCustomFeature() async {
-    final f = AiFeatureConfig(
-      id: 'custom_${DateTime.now().millisecondsSinceEpoch}',
-      name: '自定义功能',
-      contextMode: 'tool',
-      useArticleContext: true,
+  void _moveProvider(int index, int delta) {
+    final target = index + delta;
+    if (target < 0 || target >= _settings.providers.length) return;
+    final item = _settings.providers.removeAt(index);
+    _settings.providers.insert(target, item);
+    _persist();
+  }
+
+  // ── 功能操作 ──
+
+  Future<void> _addFeature() async {
+    final draft = AiFeatureConfig(
+      id: 'f_${DateTime.now().millisecondsSinceEpoch}',
+      name: '',
+      builtin: false,
+      enabled: true,
+      systemPrompt: '你是 SCP 基金会文档的阅读助手，请结合文档内容完成任务。',
+      userPromptTemplate: '文档《{title}》：\n\n{content}\n\n请按要求处理：',
     );
-    final changed = await _pushFeature(f);
-    if (changed == true) {
-      _s.features.add(f);
-      await _persist();
-    }
+    final edited = await Navigator.push<AiFeatureConfig>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => _FeatureEditPage(
+          initial: draft,
+          providers: _settings.providers,
+          isNew: true,
+        ),
+      ),
+    );
+    if (edited == null || !mounted) return;
+    _settings.features.add(edited);
+    await _persist();
   }
 
   Future<void> _editFeature(AiFeatureConfig f) async {
-    final changed = await _pushFeature(f);
-    if (changed == true) await _persist();
-  }
-
-  Future<bool?> _pushFeature(AiFeatureConfig f) {
-    return Navigator.push<bool>(
+    final copy = AiFeatureConfig.fromJson(f.toJson());
+    final edited = await Navigator.push<AiFeatureConfig>(
       context,
       MaterialPageRoute(
-          builder: (_) => _FeatureEditPage(feature: f, settings: _s)),
+        builder: (_) => _FeatureEditPage(
+          initial: copy,
+          providers: _settings.providers,
+          isNew: false,
+        ),
+      ),
     );
+    if (edited == null || !mounted) return;
+    final idx = _settings.features.indexWhere((x) => x.id == f.id);
+    if (idx >= 0) {
+      _settings.features[idx] = edited;
+      await _persist();
+    }
   }
 
   Future<void> _deleteFeature(AiFeatureConfig f) async {
+    if (f.builtin) return;
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AppGlassAlertDialog(
-        title: const Text('删除功能'),
-        content: Text('确定删除「${f.name}」?该操作不可撤销。'),
+        title: const Text('删除自定义功能'),
+        content: Text('确定删除「${f.name}」吗？'),
         actions: [
           TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('取消')),
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('取消'),
+          ),
           AppGlassFilledButton(
-              label: '删除',
-              height: 40,
-              onPressed: () => Navigator.pop(ctx, true)),
+            label: '删除',
+            height: 40,
+            onPressed: () => Navigator.pop(ctx, true),
+          ),
         ],
       ),
     );
-    if (ok == true) {
-      _s.features.removeWhere((e) => e.id == f.id);
-      await _persist();
+    if (ok != true || !mounted) return;
+    _settings.features.removeWhere((x) => x.id == f.id);
+    await _persist();
+  }
+
+  String _featureSubtitle(AiFeatureConfig f) {
+    final prov = f.providerId.isEmpty
+        ? '默认供应商'
+        : (_settings.providerById(f.providerId)?.name ?? '供应商已删');
+    final model = f.model.trim().isNotEmpty ? ' · ${f.model.trim()}' : '';
+    final ctxLabel = switch (f.contextMode) {
+      'tool' => '工具读取',
+      'inject' => '直接注入',
+      'none' => '不附带文档',
+      _ => '工具读取',
+    };
+    return '$prov$model · $ctxLabel';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final glass = context.liquidGlass.enabled;
+    final twoCol = context.isTwoColumnLayout;
+
+    final leftColumn = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _buildMasterSwitchSection(),
+        const SizedBox(height: HIG.groupSpacing + 6),
+        _buildProvidersSection(cs),
+      ],
+    );
+
+    final rightColumn = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _buildFeaturesSection(cs),
+        const SizedBox(height: HIG.groupSpacing + 6),
+        _buildContextSection(cs),
+      ],
+    );
+
+    return Scaffold(
+      backgroundColor:
+          glass ? Colors.transparent : HIG.groupedBg(theme.brightness),
+      appBar: const AppGlassAppBar(title: Text('AI 助手设置')),
+      body: SingleChildScrollView(
+        physics: const BouncingScrollPhysics(),
+        padding: const EdgeInsets.only(top: 12, bottom: 36),
+        child: HigContentContainer(
+          maxWidth: twoCol ? context.higWideMaxWidth : context.higReadableMaxWidth,
+          child: twoCol
+              ? Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(child: leftColumn),
+                    const SizedBox(width: 20),
+                    Expanded(child: rightColumn),
+                  ],
+                )
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    leftColumn,
+                    const SizedBox(height: HIG.groupSpacing + 6),
+                    rightColumn,
+                  ],
+                ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMasterSwitchSection() {
+    return HigGroupedSection(
+      dividerIndent: 52,
+      children: [
+        AppGlassSwitchTile(
+          title: const Text(
+            '启用 AI 阅读助手',
+            style: TextStyle(fontWeight: FontWeight.w500),
+          ),
+          subtitle: const Text('开启后，阅读页与划词菜单将显示 AI 入口'),
+          value: _settings.masterEnabled,
+          onChanged: (v) {
+            _settings.masterEnabled = v;
+            _persist();
+          },
+        ),
+      ],
+    );
+  }
+
+  Widget _buildProvidersSection(ColorScheme cs) {
+    final providers = _settings.providers;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        HigSectionHeader(
+          title: '模型供应商',
+          subtitle: '支持 OpenAI 兼容、Claude 与 Gemini；靠前优先使用',
+          actionLabel: '添加',
+          onAction: _addProvider,
+        ),
+        if (providers.isEmpty)
+          GlassCard(
+            padding: const EdgeInsets.fromLTRB(20, 22, 20, 20),
+            child: Column(
+              children: [
+                Icon(
+                  Icons.hub_outlined,
+                  size: 32,
+                  color: cs.primary.withValues(alpha: 0.8),
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  '尚未配置模型供应商',
+                  style: Theme.of(context)
+                      .textTheme
+                      .titleSmall
+                      ?.copyWith(fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  '支持 OpenAI、DeepSeek、Claude、Gemini 及任意自建反代接口',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 12.5, color: cs.onSurfaceVariant),
+                ),
+                const SizedBox(height: 14),
+                AppGlassFilledButton(
+                  label: '添加供应商',
+                  icon: Icons.add_rounded,
+                  height: 40,
+                  onPressed: _addProvider,
+                ),
+              ],
+            ),
+          )
+        else
+          HigGroupedSection(
+            dividerIndent: 52,
+            children: [
+              for (var i = 0; i < providers.length; i++)
+                _buildProviderTile(providers[i], i, providers.length, cs),
+            ],
+          ),
+      ],
+    );
+  }
+
+  Widget _buildProviderTile(
+    AiProviderConfig p,
+    int index,
+    int total,
+    ColorScheme cs,
+  ) {
+    return AppGlassListTile(
+      leading: Container(
+        width: 34,
+        height: 34,
+        decoration: BoxDecoration(
+          color: (p.enabled ? cs.primary : cs.outline).withValues(alpha: 0.12),
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Icon(
+          _typeIcon(p.type),
+          size: 18,
+          color: p.enabled ? cs.primary : cs.outline,
+        ),
+      ),
+      title: Row(
+        children: [
+          Flexible(
+            child: Text(
+              p.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontWeight: FontWeight.w500),
+            ),
+          ),
+          if (index == 0 && p.enabled) ...[
+            const SizedBox(width: 6),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+              decoration: BoxDecoration(
+                color: cs.primary.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(6),
+              ),
+              child: Text(
+                '默认',
+                style: TextStyle(
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w600,
+                  color: cs.primary,
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+      subtitle: Text(
+        _providerStatusText(p),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+      onTap: () => _editProvider(p),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          AppGlassSwitch(
+            value: p.enabled,
+            onChanged: (v) {
+              p.enabled = v;
+              _persist();
+            },
+          ),
+          const SizedBox(width: 2),
+          AppGlassMenuButton(
+            icon: Icons.more_horiz_rounded,
+            iconSize: 19,
+            tooltip: '供应商操作',
+            onSelected: (act) {
+              switch (act) {
+                case 'edit':
+                  _editProvider(p);
+                  break;
+                case 'up':
+                  _moveProvider(index, -1);
+                  break;
+                case 'down':
+                  _moveProvider(index, 1);
+                  break;
+                case 'del':
+                  _deleteProvider(p);
+                  break;
+              }
+            },
+            entries: [
+              const AppGlassMenuEntry('edit', '编辑配置', icon: Icons.edit_outlined),
+              if (index > 0)
+                const AppGlassMenuEntry(
+                  'up',
+                  '上移优先级',
+                  icon: Icons.arrow_upward_rounded,
+                ),
+              if (index < total - 1)
+                const AppGlassMenuEntry(
+                  'down',
+                  '下移优先级',
+                  icon: Icons.arrow_downward_rounded,
+                ),
+              const AppGlassMenuEntry.divider(),
+              const AppGlassMenuEntry(
+                'del',
+                '删除供应商',
+                icon: Icons.delete_outline,
+                isDestructive: true,
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildFeaturesSection(ColorScheme cs) {
+    final feats = _settings.features;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        HigSectionHeader(
+          title: '快捷功能与提示词',
+          subtitle: '每项功能可单独指定供应商、模型与上下文模式',
+          actionLabel: '新建',
+          onAction: _addFeature,
+        ),
+        HigGroupedSection(
+          dividerIndent: 52,
+          children: [
+            for (final f in feats)
+              AppGlassListTile(
+                leading: Container(
+                  width: 34,
+                  height: 34,
+                  decoration: BoxDecoration(
+                    color: (f.enabled ? cs.primary : cs.outline)
+                        .withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Icon(
+                    _featureIcon(f.id),
+                    size: 18,
+                    color: f.enabled ? cs.primary : cs.outline,
+                  ),
+                ),
+                title: Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        f.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontWeight: FontWeight.w500),
+                      ),
+                    ),
+                    if (!f.builtin) ...[
+                      const SizedBox(width: 6),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 1.5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: cs.secondaryContainer.withValues(alpha: 0.65),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text(
+                          '自定义',
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w600,
+                            color: cs.onSecondaryContainer,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+                subtitle: Text(
+                  _featureSubtitle(f),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                onTap: () => _editFeature(f),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    AppGlassSwitch(
+                      value: f.enabled,
+                      onChanged: (v) {
+                        f.enabled = v;
+                        _persist();
+                      },
+                    ),
+                    if (!f.builtin)
+                      AppGlassIconButton(
+                        icon: Icon(
+                          Icons.delete_outline,
+                          size: 19,
+                          color: cs.error,
+                        ),
+                        tooltip: '删除',
+                        onPressed: () => _deleteFeature(f),
+                      )
+                    else
+                      Icon(
+                        Icons.chevron_right,
+                        size: 20,
+                        color: cs.onSurfaceVariant,
+                      ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _buildContextSection(ColorScheme cs) {
+    final maxChars = _settings.contextMaxChars.clamp(2000, 60000);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const HigSectionHeader(
+          title: '文档上下文',
+          subtitle: '控制发送给模型的文档正文长度与标题附带策略',
+        ),
+        HigGroupedSection(
+          dividerIndent: 16,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          '正文截断上限',
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                      Text(
+                        '$maxChars 字',
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: cs.primary,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  AppGlassSlider(
+                    value: maxChars.toDouble(),
+                    min: 2000,
+                    max: 60000,
+                    divisions: 29,
+                    onChanged: (v) => setState(
+                      () => _settings.contextMaxChars = v.round(),
+                    ),
+                    onChangeEnd: (v) {
+                      _settings.contextMaxChars = v.round();
+                      _persist();
+                    },
+                  ),
+                  Text(
+                    '仅对「直接注入」模式生效；超长文档将自动保留首尾内容并省略中段。',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: cs.onSurfaceVariant,
+                      height: 1.4,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            AppGlassSwitchTile(
+              title: const Text(
+                '上下文附带文档标题',
+                style: TextStyle(fontWeight: FontWeight.w500),
+              ),
+              subtitle: const Text('自动替换提示词模板中的 {title} 占位符'),
+              value: _settings.includeTitle,
+              onChanged: (v) {
+                _settings.includeTitle = v;
+                _persist();
+              },
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  static IconData _typeIcon(AiProviderType t) {
+    switch (t) {
+      case AiProviderType.openai:
+        return Icons.api_rounded;
+      case AiProviderType.claude:
+        return Icons.psychology_outlined;
+      case AiProviderType.gemini:
+        return Icons.auto_awesome_outlined;
+    }
+  }
+
+  static String _typeHint(AiProviderType t) {
+    switch (t) {
+      case AiProviderType.openai:
+        return 'OpenAI、DeepSeek、硅基流动、One-API 及本地反代';
+      case AiProviderType.claude:
+        return 'Claude Messages API (/v1/messages)';
+      case AiProviderType.gemini:
+        return 'Google Gemini REST API (generateContent)';
+    }
+  }
+
+  static String _defaultProviderName(AiProviderType t) {
+    switch (t) {
+      case AiProviderType.openai:
+        return 'OpenAI 兼容';
+      case AiProviderType.claude:
+        return 'Claude';
+      case AiProviderType.gemini:
+        return 'Gemini';
+    }
+  }
+
+  static IconData _featureIcon(String id) {
+    switch (id) {
+      case 'chat':
+        return Icons.chat_bubble_outline_rounded;
+      case 'summary':
+        return Icons.summarize_outlined;
+      case 'explain':
+        return Icons.lightbulb_outline_rounded;
+      case 'translate':
+        return Icons.translate_rounded;
+      default:
+        return Icons.auto_fix_high_rounded;
     }
   }
 }
 
-// ── 通用小组件 ──
-
-Widget _sectionHeader(BuildContext context, String title,
-    {VoidCallback? onAdd}) {
-  return Padding(
-    padding: const EdgeInsets.fromLTRB(16, 12, 8, 4),
-    child: Row(
-      children: [
-        Expanded(
-            child: Text(title, style: Theme.of(context).textTheme.titleSmall)),
-        if (onAdd != null)
-          TextButton.icon(
-            onPressed: onAdd,
-            icon: const Icon(Icons.add, size: 18),
-            label: const Text('添加'),
-          ),
-      ],
-    ),
-  );
-}
-
-Widget _hintCard(
-    BuildContext context, IconData icon, String title, String body) {
-  final cs = Theme.of(context).colorScheme;
-  return GlassCard(
-    margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-    child: Padding(
-      padding: const EdgeInsets.all(14),
-      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Icon(icon, size: 22, color: cs.primary),
-        const SizedBox(width: 12),
-        Expanded(
-          child:
-              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
-            const SizedBox(height: 4),
-            Text(body,
-                style: TextStyle(fontSize: 12.5, color: cs.onSurfaceVariant)),
-          ]),
-        ),
-      ]),
-    ),
-  );
-}
-
-// ═══════════════════════════════════════════
-//  供应商编辑页
-// ═══════════════════════════════════════════
-
-class _ProviderEditResult {
-  final AiProviderConfig provider;
-  final bool deleted;
-  const _ProviderEditResult(this.provider, {this.deleted = false});
-}
+// ═══════════════════════════════════════════════════════════
+//  供应商编辑页（100% HIG + 液态玻璃覆盖）
+// ═══════════════════════════════════════════════════════════
 
 class _ProviderEditPage extends StatefulWidget {
-  final AiProviderConfig? existing;
-  const _ProviderEditPage({this.existing});
+  final AiProviderConfig initial;
+  final bool isNew;
+
+  const _ProviderEditPage({required this.initial, required this.isNew});
 
   @override
   State<_ProviderEditPage> createState() => _ProviderEditPageState();
@@ -332,491 +892,591 @@ class _ProviderEditPage extends StatefulWidget {
 
 class _ProviderEditPageState extends State<_ProviderEditPage> {
   late AiProviderType _type;
+  late bool _stream;
   late final TextEditingController _name;
-  late final TextEditingController _base;
-  late final TextEditingController _key;
+  late final TextEditingController _baseUrl;
+  late final TextEditingController _apiKey;
   late final TextEditingController _model;
   late final TextEditingController _temp;
-  late final TextEditingController _maxTok;
-  late final TextEditingController _path;
-  late final TextEditingController _headers;
-  late bool _stream;
-  late bool _enabled;
+  late final TextEditingController _maxTokens;
+  late final TextEditingController _customPath;
   bool _obscureKey = true;
-  bool _testing = false;
   bool _fetchingModels = false;
-  String? _testResult; // null=未测,空串=失败
-
-  bool get _isNew => widget.existing == null;
+  bool _testing = false;
+  String? _testResult;
+  bool _testOk = false;
 
   @override
   void initState() {
     super.initState();
-    final p = widget.existing;
-    _type = p?.type ?? AiProviderType.openai;
-    _name = TextEditingController(text: p?.name ?? '');
-    _base = TextEditingController(text: p?.baseUrl ?? '');
-    _key = TextEditingController(text: p?.apiKey ?? '');
-    _model = TextEditingController(text: p?.model ?? '');
-    _temp = TextEditingController(text: p?.temperature?.toString() ?? '');
-    _maxTok = TextEditingController(text: p?.maxTokens?.toString() ?? '');
-    _path = TextEditingController(text: p?.customPath ?? '');
-    _headers = TextEditingController(
-        text: (p?.customHeaders ?? {})
-            .entries
-            .map((e) => '${e.key}: ${e.value}')
-            .join('\n'));
-    _stream = p?.stream ?? true;
-    _enabled = p?.enabled ?? true;
+    final p = widget.initial;
+    _type = p.type;
+    _stream = p.stream;
+    _name = TextEditingController(text: p.name);
+    _baseUrl = TextEditingController(text: p.baseUrl);
+    _apiKey = TextEditingController(text: p.apiKey);
+    _model = TextEditingController(text: p.model);
+    _temp = TextEditingController(
+      text: p.temperature != null ? p.temperature.toString() : '',
+    );
+    _maxTokens = TextEditingController(
+      text: (p.maxTokens ?? 0) > 0 ? '${p.maxTokens}' : '',
+    );
+    _customPath = TextEditingController(text: p.customPath);
   }
 
   @override
   void dispose() {
-    for (final c in [
-      _name,
-      _base,
-      _key,
-      _model,
-      _temp,
-      _maxTok,
-      _path,
-      _headers
-    ]) {
-      c.dispose();
-    }
+    _name.dispose();
+    _baseUrl.dispose();
+    _apiKey.dispose();
+    _model.dispose();
+    _temp.dispose();
+    _maxTokens.dispose();
+    _customPath.dispose();
     super.dispose();
   }
 
-  void _applyType(AiProviderType t) {
-    setState(() => _type = t);
-    // 新建时按协议起个默认名,方便区分
-    if (_isNew && _name.text.trim().isEmpty) _name.text = t.label;
-  }
-
-  AiProviderConfig? _build() {
-    final base = _base.text.trim();
-    final model = _model.text.trim();
-    if (base.isEmpty) {
-      _err('请填写 API 地址');
-      return null;
-    }
-    if (model.isEmpty) {
-      _err('请填写模型名');
-      return null;
-    }
-    return AiProviderConfig(
-      id: widget.existing?.id ?? 'p_${DateTime.now().millisecondsSinceEpoch}',
-      name: _name.text.trim().isEmpty ? model : _name.text.trim(),
-      type: _type,
-      baseUrl: base,
-      apiKey: _key.text.trim(),
-      model: model,
-      temperature: double.tryParse(_temp.text.trim()),
-      maxTokens: int.tryParse(_maxTok.text.trim()),
-      stream: _stream,
-      customPath: _path.text.trim(),
-      customHeaders: _parseHeaders(_headers.text),
-      enabled: _enabled,
-    );
-  }
-
-  Map<String, String> _parseHeaders(String s) {
-    final m = <String, String>{};
-    for (var line in s.split('\n')) {
-      line = line.trim();
-      if (line.isEmpty) continue;
-      final i = line.indexOf(':');
-      if (i <= 0) continue;
-      final k = line.substring(0, i).trim();
-      final v = line.substring(i + 1).trim();
-      if (k.isNotEmpty) m[k] = v;
-    }
-    return m;
-  }
-
-  void _err(String msg) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
-  }
-
-  Future<void> _save() async {
-    final p = _build();
-    if (p == null) return;
-    Navigator.pop(context, _ProviderEditResult(p));
-  }
-
-  Future<void> _delete() async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AppGlassAlertDialog(
-        title: const Text('删除供应商'),
-        content: const Text('已绑定此供应商的功能将变为未绑定状态。'),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('取消')),
-          AppGlassFilledButton(
-              label: '删除',
-              height: 40,
-              onPressed: () => Navigator.pop(ctx, true)),
-        ],
-      ),
-    );
-    if (ok == true && mounted) {
-      Navigator.pop(
-          context, _ProviderEditResult(widget.existing!, deleted: true));
-    }
-  }
-
-  Future<void> _test() async {
-    final p = _build();
-    if (p == null) return;
-    setState(() {
-      _testing = true;
-      _testResult = null;
-    });
-    try {
-      final msg = await AiService.instance.testConnection(p);
-      _testResult = msg;
-    } on AiException catch (e) {
-      _testResult = '';
-      _err(e.message);
-    } catch (e) {
-      _testResult = '';
-      _err('测试失败: $e');
-    }
-    if (mounted) setState(() => _testing = false);
+  AiProviderConfig _buildConfig() {
+    final t = double.tryParse(_temp.text.trim());
+    final mt = int.tryParse(_maxTokens.text.trim());
+    final cfg = widget.initial.copy();
+    cfg.name = _name.text.trim().isEmpty ? _type.label : _name.text.trim();
+    cfg.type = _type;
+    cfg.baseUrl = _baseUrl.text.trim();
+    cfg.apiKey = _apiKey.text.trim();
+    cfg.model = _model.text.trim();
+    cfg.temperature = t?.clamp(0.0, 2.0);
+    cfg.maxTokens = (mt != null && mt > 0) ? mt.clamp(1, 200000) : null;
+    cfg.stream = _stream;
+    cfg.customPath = _customPath.text.trim();
+    return cfg;
   }
 
   Future<void> _fetchModels() async {
-    final base = _base.text.trim();
-    if (base.isEmpty) {
-      _err('请先填写 API 地址');
+    final cfg = _buildConfig();
+    if (cfg.baseUrl.isEmpty) {
+      _snack('请先填写接口地址');
       return;
     }
     setState(() => _fetchingModels = true);
     try {
-      final temp = AiProviderConfig(
-        id: widget.existing?.id ?? 'tmp',
-        name: _name.text.trim(),
-        type: _type,
-        baseUrl: base,
-        apiKey: _key.text.trim(),
-        model: _model.text.trim(),
-        customHeaders: _parseHeaders(_headers.text),
-      );
-      final models = await AiService.instance.fetchModels(temp);
+      final list = await AiService.instance.fetchModels(cfg);
       if (!mounted) return;
-      final picked = await _showModelPicker(models);
+      if (list.isEmpty) {
+        _snack('接口返回的模型列表为空');
+        return;
+      }
+      final picked = await _showModelPicker(list);
       if (picked != null && mounted) {
-        setState(() => _model.text = picked);
+        _model.text = picked;
+        setState(() {});
       }
     } on AiException catch (e) {
-      if (mounted) _err(e.message);
+      _snack(e.message);
     } catch (e) {
-      if (mounted) _err('获取模型列表失败: $e');
+      _snack('拉取失败：$e');
     } finally {
       if (mounted) setState(() => _fetchingModels = false);
     }
   }
 
   Future<String?> _showModelPicker(List<String> models) {
-    final searchCtrl = TextEditingController();
-    return showModalBottomSheet<String>(
+    final search = TextEditingController();
+    return showAppGlassBottomSheet<String>(
       context: context,
       isScrollControlled: true,
-      useSafeArea: true,
-      builder: (ctx) {
-        return StatefulBuilder(
-          builder: (ctx, setSheetState) {
-            final q = searchCtrl.text.trim().toLowerCase();
-            final filtered = q.isEmpty
-                ? models
-                : models.where((m) => m.toLowerCase().contains(q)).toList();
-            return DraggableScrollableSheet(
-              initialChildSize: 0.7,
-              minChildSize: 0.4,
-              maxChildSize: 0.92,
-              expand: false,
-              builder: (_, scrollCtrl) => Column(
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
-                    child: Row(
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModal) {
+          final cs = Theme.of(ctx).colorScheme;
+          final q = search.text.trim().toLowerCase();
+          final filtered = q.isEmpty
+              ? models
+              : models.where((m) => m.toLowerCase().contains(q)).toList();
+          return SafeArea(
+            child: SizedBox(
+              height: MediaQuery.sizeOf(ctx).height * 0.72,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
                       children: [
                         Expanded(
                           child: Text(
-                            '选择模型 (${filtered.length})',
-                            style: Theme.of(ctx).textTheme.titleMedium,
+                            '选择模型（共 ${models.length} 个）',
+                            style: Theme.of(ctx)
+                                .textTheme
+                                .titleMedium
+                                ?.copyWith(fontWeight: FontWeight.w600),
                           ),
                         ),
-                        IconButton(
-                          icon: const Icon(Icons.close),
+                        AppGlassIconButton(
+                          icon: const Icon(Icons.close, size: 20),
                           onPressed: () => Navigator.pop(ctx),
                         ),
                       ],
                     ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                    child: TextField(
-                      controller: searchCtrl,
+                    const SizedBox(height: 10),
+                    AppGlassTextField(
+                      controller: search,
                       decoration: const InputDecoration(
-                        isDense: true,
+                        hintText: '搜索模型名称…',
                         prefixIcon: Icon(Icons.search, size: 20),
-                        hintText: '搜索模型名…',
                         border: OutlineInputBorder(),
+                        isDense: true,
                       ),
-                      onChanged: (_) => setSheetState(() {}),
+                      onChanged: (_) => setModal(() {}),
                     ),
-                  ),
-                  Expanded(
-                    child: filtered.isEmpty
-                        ? const Center(child: Text('无匹配模型'))
-                        : ListView.builder(
-                            controller: scrollCtrl,
-                            itemCount: filtered.length,
-                            itemBuilder: (_, i) {
-                              final m = filtered[i];
-                              final selected = m == _model.text.trim();
-                              return ListTile(
-                                dense: true,
-                                title: Text(m),
-                                trailing: selected
-                                    ? Icon(Icons.check,
-                                        color: Theme.of(ctx).colorScheme.primary)
-                                    : null,
-                                onTap: () => Navigator.pop(ctx, m),
-                              );
-                            },
-                          ),
-                  ),
-                ],
+                    const SizedBox(height: 10),
+                    Expanded(
+                      child: filtered.isEmpty
+                          ? Center(
+                              child: Text(
+                                '没有匹配的模型',
+                                style: TextStyle(color: cs.onSurfaceVariant),
+                              ),
+                            )
+                          : ListView.separated(
+                              physics: const BouncingScrollPhysics(),
+                              itemCount: filtered.length,
+                              separatorBuilder: (_, __) =>
+                                  const SizedBox(height: 6),
+                              itemBuilder: (_, i) {
+                                final m = filtered[i];
+                                final selected = m == _model.text.trim();
+                                return GlassCard(
+                                  padding: EdgeInsets.zero,
+                                  child: AppGlassListTile(
+                                    title: Text(
+                                      m,
+                                      style: TextStyle(
+                                        fontWeight: selected
+                                            ? FontWeight.w600
+                                            : FontWeight.w400,
+                                      ),
+                                    ),
+                                    trailing: selected
+                                        ? Icon(
+                                            Icons.check_rounded,
+                                            color: cs.primary,
+                                            size: 20,
+                                          )
+                                        : null,
+                                    onTap: () => Navigator.pop(ctx, m),
+                                  ),
+                                );
+                              },
+                            ),
+                    ),
+                  ],
+                ),
               ),
-            );
-          },
-        );
-      },
-    ).whenComplete(searchCtrl.dispose);
+            ),
+          );
+        },
+      ),
+    ).whenComplete(search.dispose);
+  }
+
+  Future<void> _test() async {
+    final cfg = _buildConfig();
+    if (cfg.baseUrl.isEmpty || cfg.model.isEmpty) {
+      _snack('请先填写接口地址与模型名');
+      return;
+    }
+    setState(() {
+      _testing = true;
+      _testResult = null;
+    });
+    try {
+      final reply = await AiService.instance.testConnection(cfg);
+      if (!mounted) return;
+      setState(() {
+        _testOk = true;
+        _testResult = '连接成功：$reply';
+      });
+    } on AiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _testOk = false;
+        _testResult = e.message;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _testOk = false;
+        _testResult = '测试失败：$e';
+      });
+    } finally {
+      if (mounted) setState(() => _testing = false);
+    }
+  }
+
+  void _saveAndClose() {
+    final cfg = _buildConfig();
+    if (cfg.baseUrl.isEmpty) {
+      _snack('接口地址不能为空');
+      return;
+    }
+    Navigator.pop(context, cfg);
+  }
+
+  void _snack(String msg) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
   }
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final glass = context.liquidGlass.enabled;
+
     return Scaffold(
+      backgroundColor:
+          glass ? Colors.transparent : HIG.groupedBg(theme.brightness),
       appBar: AppGlassAppBar(
-        title: Text(_isNew ? '添加供应商' : '编辑供应商'),
+        title: Text(widget.isNew ? '添加供应商' : '编辑供应商'),
         actions: [
-          if (!_isNew)
-            AppGlassIconButton(
-                icon: const Icon(Icons.delete_outline),
-                tooltip: '删除',
-                onPressed: _delete),
-          TextButton(
-            onPressed: _save,
-            style: TextButton.styleFrom(
-                foregroundColor:
-                    Theme.of(context).appBarTheme.foregroundColor),
-            child: const Text('保存'),
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: Center(
+              child: AppGlassFilledButton(
+                label: '保存',
+                height: 34,
+                onPressed: _saveAndClose,
+              ),
+            ),
           ),
         ],
       ),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          DropdownButtonFormField<AiProviderType>(
-            key: ValueKey(_type),
-            initialValue: _type,
-            decoration: const InputDecoration(
-              labelText: '接口类型',
-              border: OutlineInputBorder(),
-            ),
-            items: [
-              for (final t in AiProviderType.values)
-                DropdownMenuItem(value: t, child: Text(t.label)),
-            ],
-            onChanged: (t) {
-              if (t != null) _applyType(t);
-            },
-          ),
-          const SizedBox(height: 14),
-          AppGlassTextField(
-            controller: _name,
-            decoration: const InputDecoration(
-                labelText: '名称',
-                hintText: '便于识别,如「我的中转站」',
-                border: OutlineInputBorder()),
-          ),
-          const SizedBox(height: 14),
-          AppGlassTextField(
-            controller: _base,
-            keyboardType: TextInputType.url,
-            decoration: InputDecoration(
-                labelText: 'API 地址 (Base URL)',
-                hintText: _type.baseUrlHint,
-                helperText: _type == AiProviderType.gemini
-                    ? '密钥通过 x-goog-api-key 头发送'
-                    : null,
-                border: const OutlineInputBorder()),
-          ),
-          const SizedBox(height: 14),
-          AppGlassTextField(
-            controller: _key,
-            obscureText: _obscureKey,
-            decoration: InputDecoration(
-                labelText: 'API 密钥',
-                border: const OutlineInputBorder(),
-                suffixIcon: AppGlassIconButton(
-                  icon: Icon(
-                      _obscureKey ? Icons.visibility_off : Icons.visibility),
-                  onPressed: () => setState(() => _obscureKey = !_obscureKey),
-                )),
-          ),
-          const SizedBox(height: 14),
-          AppGlassTextField(
-            controller: _model,
-            decoration: InputDecoration(
-              labelText: '模型',
-              hintText: _type.modelHint,
-              border: const OutlineInputBorder(),
-              suffixIcon: _fetchingModels
-                  ? const Padding(
-                      padding: EdgeInsets.all(12),
-                      child: SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: AppGlassCircularProgressIndicator(strokeWidth: 2),
+      body: SingleChildScrollView(
+        physics: const BouncingScrollPhysics(),
+        padding: const EdgeInsets.only(top: 12, bottom: 36),
+        child: HigContentContainer(
+          maxWidth: context.higReadableMaxWidth,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const HigSectionHeader(title: '基础信息'),
+              HigGroupedSection(
+                dividerIndent: 16,
+                children: [
+                  _HigPickerTile<AiProviderType>(
+                    title: '接口协议',
+                    valueLabel: _type.label,
+                    currentValue: _type,
+                    leadingIcon: Icons.hub_outlined,
+                    options: [
+                      for (final t in AiProviderType.values)
+                        (
+                          value: t,
+                          label: t.label,
+                          subtitle: _AiSettingsPageState._typeHint(t),
+                        ),
+                    ],
+                    onSelected: (v) {
+                      final oldHintUrl = _type.baseUrlHint;
+                      setState(() {
+                        _type = v;
+                        if (_baseUrl.text.trim().isEmpty ||
+                            _baseUrl.text.trim() == oldHintUrl) {
+                          _baseUrl.text = v.baseUrlHint;
+                        }
+                      });
+                    },
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              GlassCard(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _fieldLabel(context, '显示名称'),
+                    const SizedBox(height: 6),
+                    AppGlassTextField(
+                      controller: _name,
+                      decoration: const InputDecoration(
+                        hintText: '如 DeepSeek、OpenAI、自建反代',
+                        border: OutlineInputBorder(),
+                        isDense: true,
                       ),
-                    )
-                  : AppGlassIconButton(
-                      icon: const Icon(Icons.format_list_bulleted),
-                      tooltip: '获取可用模型列表',
-                      onPressed: _fetchModels,
                     ),
-            ),
-          ),
-          const SizedBox(height: 14),
-          Row(children: [
-            Expanded(
-              child: AppGlassTextField(
-                controller: _temp,
-                keyboardType:
-                    const TextInputType.numberWithOptions(decimal: true),
-                decoration: const InputDecoration(
-                    labelText: '温度 (可选)',
-                    hintText: '留空不发送',
-                    border: OutlineInputBorder()),
+                    const SizedBox(height: 14),
+                    _fieldLabel(context, '接口地址（Base URL）'),
+                    const SizedBox(height: 6),
+                    AppGlassTextField(
+                      controller: _baseUrl,
+                      keyboardType: TextInputType.url,
+                      decoration: InputDecoration(
+                        hintText: _type.baseUrlHint,
+                        border: const OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      _urlHelper(_type),
+                      style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+                    ),
+                    const SizedBox(height: 14),
+                    _fieldLabel(context, 'API Key'),
+                    const SizedBox(height: 6),
+                    AppGlassTextField(
+                      controller: _apiKey,
+                      obscureText: _obscureKey,
+                      decoration: InputDecoration(
+                        hintText: '输入密钥（仅保存在本地设备）',
+                        border: const OutlineInputBorder(),
+                        isDense: true,
+                        suffixIcon: IconButton(
+                          icon: Icon(
+                            _obscureKey
+                                ? Icons.visibility_outlined
+                                : Icons.visibility_off_outlined,
+                            size: 20,
+                          ),
+                          onPressed: () =>
+                              setState(() => _obscureKey = !_obscureKey),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: AppGlassTextField(
-                controller: _maxTok,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
-                    labelText: '最大输出 tokens (可选)',
-                    hintText: '留空不发送',
-                    border: OutlineInputBorder()),
+              const SizedBox(height: HIG.groupSpacing + 6),
+              const HigSectionHeader(
+                title: '默认模型与生成参数',
+                subtitle: '可点击右侧按钮从接口自动拉取可用模型列表',
               ),
-            ),
-          ]),
-          const SizedBox(height: 4),
-          AppGlassSwitchTile(
-            title: const Text('流式输出'),
-            subtitle: const Text('边生成边显示;个别兼容端点不支持时可关闭'),
-            value: _stream,
-            onChanged: (v) => setState(() => _stream = v),
+              GlassCard(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _fieldLabel(context, '模型名称'),
+                    const SizedBox(height: 6),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: AppGlassTextField(
+                            controller: _model,
+                            decoration: InputDecoration(
+                              hintText: _type.modelHint,
+                              border: const OutlineInputBorder(),
+                              isDense: true,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        AppGlassTonalButton(
+                          label: '拉取',
+                          height: 44,
+                          iconWidget: _fetchingModels
+                              ? const SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child: AppGlassCircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : const Icon(
+                                  Icons.cloud_download_outlined,
+                                  size: 18,
+                                ),
+                          onPressed: _fetchingModels ? null : _fetchModels,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              _fieldLabel(context, '温度（0–2）'),
+                              const SizedBox(height: 6),
+                              AppGlassTextField(
+                                controller: _temp,
+                                keyboardType:
+                                    const TextInputType.numberWithOptions(
+                                  decimal: true,
+                                ),
+                                decoration: const InputDecoration(
+                                  hintText: '留空使用默认',
+                                  border: OutlineInputBorder(),
+                                  isDense: true,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              _fieldLabel(context, '最大输出 Token'),
+                              const SizedBox(height: 6),
+                              AppGlassTextField(
+                                controller: _maxTokens,
+                                keyboardType: TextInputType.number,
+                                decoration: const InputDecoration(
+                                  hintText: '留空不限制',
+                                  border: OutlineInputBorder(),
+                                  isDense: true,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+                    _fieldLabel(context, '自定义请求路径（可选）'),
+                    const SizedBox(height: 6),
+                    AppGlassTextField(
+                      controller: _customPath,
+                      decoration: const InputDecoration(
+                        hintText: '留空使用协议默认路径（支持 {model}）',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+              HigGroupedSection(
+                dividerIndent: 16,
+                children: [
+                  AppGlassSwitchTile(
+                    title: const Text(
+                      '启用流式输出（Stream）',
+                      style: TextStyle(fontWeight: FontWeight.w500),
+                    ),
+                    subtitle: const Text('实时逐字展示回复，关闭则等待完整响应'),
+                    value: _stream,
+                    onChanged: (v) => setState(() => _stream = v),
+                  ),
+                ],
+              ),
+              const SizedBox(height: HIG.groupSpacing + 6),
+              AppGlassOutlinedButton(
+                onPressed: _testing ? null : _test,
+                iconWidget: _testing
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: AppGlassCircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.network_check_rounded, size: 18),
+                label: _testing ? '正在测试连接…' : '测试接口连接',
+              ),
+              if (_testResult != null) ...[
+                const SizedBox(height: 12),
+                GlassCard(
+                  padding: const EdgeInsets.all(14),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(
+                        _testOk
+                            ? Icons.check_circle_outline_rounded
+                            : Icons.error_outline_rounded,
+                        size: 20,
+                        color: _testOk ? Colors.green : cs.error,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          _testResult!,
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            height: 1.45,
+                            color: _testOk ? cs.onSurface : cs.error,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ],
           ),
-          const Divider(height: 24),
-          AppGlassTextField(
-            controller: _path,
-            decoration: InputDecoration(
-                labelText: '自定义请求路径 (可选)',
-                hintText: _type == AiProviderType.gemini
-                    ? '/v1beta/models/{model}:streamGenerateContent?alt=sse'
-                    : _type == AiProviderType.claude
-                        ? '/v1/messages'
-                        : '/chat/completions',
-                helperText: '留空使用协议默认路径;{model} 会被替换为模型名;可含 ?query',
-                border: const OutlineInputBorder()),
-          ),
-          const SizedBox(height: 14),
-          AppGlassTextField(
-            controller: _headers,
-            maxLines: 3,
-            decoration: const InputDecoration(
-                labelText: '自定义请求头 (可选)',
-                hintText:
-                    '每行一条,格式 Key: Value\n例如 anthropic-beta: prompt-caching-2024-07-31',
-                border: OutlineInputBorder()),
-          ),
-          AppGlassSwitchTile(
-            title: const Text('启用此供应商'),
-            value: _enabled,
-            onChanged: (v) => setState(() => _enabled = v),
-          ),
-          const SizedBox(height: 8),
-          AppGlassOutlinedButton(
-            onPressed: _testing ? null : _test,
-            iconWidget: _testing
-                ? const SizedBox(
-                    width: 16,
-                    height: 16,
-                    child: AppGlassCircularProgressIndicator(strokeWidth: 2))
-                : const Icon(Icons.network_check, size: 18),
-            label: _testResult == null
-                ? '测试连接'
-                : (_testResult!.isEmpty ? '重试' : '再测一次'),
-          ),
-          if (_testResult != null && _testResult!.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: Text(_testResult!,
-                  style: TextStyle(color: cs.primary, fontSize: 13)),
-            ),
-        ],
+        ),
       ),
     );
   }
+
+  Widget _fieldLabel(BuildContext context, String text) {
+    return Text(
+      text,
+      style: TextStyle(
+        fontSize: 13,
+        fontWeight: FontWeight.w600,
+        color: Theme.of(context).colorScheme.onSurfaceVariant,
+      ),
+    );
+  }
+
+  String _urlHelper(AiProviderType t) {
+    switch (t) {
+      case AiProviderType.openai:
+        return '通常以 /v1 结尾，如 https://api.deepseek.com/v1';
+      case AiProviderType.claude:
+        return '一般填 https://api.anthropic.com（或反代根地址）';
+      case AiProviderType.gemini:
+        return '一般填 https://generativelanguage.googleapis.com';
+    }
+  }
 }
 
-// ═══════════════════════════════════════════
-//  功能编辑页
-// ═══════════════════════════════════════════
+// ═══════════════════════════════════════════════════════════
+//  功能编辑页（100% HIG + 液态玻璃覆盖）
+// ═══════════════════════════════════════════════════════════
 
 class _FeatureEditPage extends StatefulWidget {
-  final AiFeatureConfig feature;
-  final AiSettings settings;
-  const _FeatureEditPage({required this.feature, required this.settings});
+  final AiFeatureConfig initial;
+  final List<AiProviderConfig> providers;
+  final bool isNew;
+
+  const _FeatureEditPage({
+    required this.initial,
+    required this.providers,
+    required this.isNew,
+  });
 
   @override
   State<_FeatureEditPage> createState() => _FeatureEditPageState();
 }
 
 class _FeatureEditPageState extends State<_FeatureEditPage> {
-  late final AiFeatureConfig _f;
   late final TextEditingController _name;
   late final TextEditingController _model;
-  late final TextEditingController _system;
+  late final TextEditingController _sys;
   late final TextEditingController _user;
-  late bool _enabled;
-  String _providerId = '';
-  String _contextMode = 'tool';
-
-  bool get _isChat => _f.id == 'chat';
-  bool get _builtin => _f.builtin;
+  late String _providerId;
+  late String _contextMode;
 
   @override
   void initState() {
     super.initState();
-    _f = widget.feature;
-    _enabled = _f.enabled;
-    _name = TextEditingController(text: _f.name);
-    _model = TextEditingController(text: _f.model);
-    _system = TextEditingController(text: _f.systemPrompt);
-    _user = TextEditingController(text: _f.userPromptTemplate);
-    _providerId = _f.providerId;
-    _contextMode = const {'inject', 'tool', 'none'}.contains(_f.contextMode)
-        ? _f.contextMode
+    final f = widget.initial;
+    _name = TextEditingController(text: f.name);
+    _model = TextEditingController(text: f.model);
+    _sys = TextEditingController(text: f.systemPrompt);
+    _user = TextEditingController(text: f.userPromptTemplate);
+    _providerId = widget.providers.any((p) => p.id == f.providerId)
+        ? f.providerId
+        : '';
+    _contextMode = const ['tool', 'inject', 'none'].contains(f.contextMode)
+        ? f.contextMode
         : 'tool';
   }
 
@@ -824,186 +1484,293 @@ class _FeatureEditPageState extends State<_FeatureEditPage> {
   void dispose() {
     _name.dispose();
     _model.dispose();
-    _system.dispose();
+    _sys.dispose();
     _user.dispose();
     super.dispose();
   }
 
-  void _resetBuiltinPrompt() {
-    final defaults = AiSettings.defaultFeatures();
-    final idx = defaults.indexWhere((e) => e.id == _f.id);
-    if (idx < 0) return;
-    final d = defaults[idx];
-    setState(() {
-      _system.text = d.systemPrompt;
-      if (!_isChat) _user.text = d.userPromptTemplate;
-      _contextMode = d.contextMode;
-    });
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('已恢复默认提示词,点击右上角「保存」生效')),
-    );
-  }
-
-  void _save() {
-    final f = _f;
-    if (!_isChat && _enabled) {
-      final selected = widget.settings.providerById(_providerId);
-      final usableSelected = selected != null &&
-          selected.enabled &&
-          selected.baseUrl.trim().isNotEmpty &&
-          selected.model.trim().isNotEmpty;
-      if (!usableSelected && widget.settings.topUsableProvider() == null) {
+  void _restoreDefault() {
+    final defs = AiSettings.defaultFeatures();
+    for (final d in defs) {
+      if (d.id == widget.initial.id) {
+        _sys.text = d.systemPrompt;
+        _user.text = d.userPromptTemplate;
+        setState(() => _contextMode = d.contextMode);
         ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('当前没有可用的供应商,请先在供应商中配置')));
+          const SnackBar(content: Text('已恢复默认提示词，点击「保存」生效')),
+        );
         return;
       }
     }
-    f.enabled = _isChat ? f.enabled : _enabled;
-    f.name = _name.text.trim().isEmpty ? f.id : _name.text.trim();
-    f.providerId = _providerId;
-    f.model = _model.text.trim();
-    f.contextMode = _contextMode;
-    f.useArticleContext = _contextMode == 'inject';
-    f.systemPrompt = _system.text;
-    f.userPromptTemplate = _isChat ? '' : _user.text;
-    Navigator.pop(context, true);
+  }
+
+  void _saveAndClose() {
+    final name = _name.text.trim();
+    if (name.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('功能名称不能为空')),
+      );
+      return;
+    }
+    final next = AiFeatureConfig.fromJson(widget.initial.toJson());
+    next.name = name;
+    next.providerId = _providerId;
+    next.model = _model.text.trim();
+    next.systemPrompt = _sys.text;
+    next.userPromptTemplate = _user.text;
+    next.contextMode = _contextMode;
+    next.useArticleContext = _contextMode != 'none';
+    Navigator.pop(context, next);
+  }
+
+  String _currentProviderLabel() {
+    if (_providerId.isEmpty) return '默认（优先供应商）';
+    for (final p in widget.providers) {
+      if (p.id == _providerId) {
+        return p.enabled ? p.name : '${p.name}（已禁用）';
+      }
+    }
+    return '默认（优先供应商）';
+  }
+
+  String _contextModeLabel(String mode) {
+    return switch (mode) {
+      'tool' => '工具读取（省 Token）',
+      'inject' => '直接注入全文',
+      'none' => '不附带文档',
+      _ => '工具读取（省 Token）',
+    };
+  }
+
+  String _contextModeDesc(String mode) {
+    return switch (mode) {
+      'tool' =>
+        'AI 通过 read_document 工具按需分段读取正文，需要供应商支持 Function Calling；短回复时显著节省 Token。',
+      'inject' => '请求前直接把正文（按全局字数上限截断）填入 {content}，兼容所有模型接口。',
+      'none' => '不向模型发送当前文档内容，适合纯通用问答或闲聊场景。',
+      _ => '',
+    };
   }
 
   @override
   Widget build(BuildContext context) {
-    final enabledProviders =
-        widget.settings.providers.where((p) => p.enabled).toList();
-    // 防止已绑定的供应商被停用或删除时 DropdownButton 抛出断言异常
-    final boundDisabled = _providerId.isNotEmpty &&
-            !enabledProviders.any((p) => p.id == _providerId)
-        ? widget.settings.providerById(_providerId)
-        : null;
-    final effectiveProviderId = (_providerId.isEmpty ||
-            enabledProviders.any((p) => p.id == _providerId) ||
-            boundDisabled != null)
-        ? _providerId
-        : '';
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final glass = context.liquidGlass.enabled;
+    final isChat = widget.initial.id == 'chat';
 
     return Scaffold(
+      backgroundColor:
+          glass ? Colors.transparent : HIG.groupedBg(theme.brightness),
       appBar: AppGlassAppBar(
-        title: Text(_builtin ? '编辑功能 · ${_f.name}' : '自定义功能'),
+        title: Text(
+          widget.isNew ? '新建自定义功能' : '编辑 · ${widget.initial.name}',
+        ),
         actions: [
-          if (_builtin)
+          if (widget.initial.builtin)
             AppGlassIconButton(
-              icon: const Icon(Icons.restore),
+              icon: const Icon(Icons.restore_rounded, size: 20),
               tooltip: '恢复默认提示词',
-              onPressed: _resetBuiltinPrompt,
+              onPressed: _restoreDefault,
             ),
-          TextButton(
-            onPressed: _save,
-            style: TextButton.styleFrom(
-                foregroundColor:
-                    Theme.of(context).appBarTheme.foregroundColor),
-            child: const Text('保存'),
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: Center(
+              child: AppGlassFilledButton(
+                label: '保存',
+                height: 34,
+                onPressed: _saveAndClose,
+              ),
+            ),
           ),
         ],
       ),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          if (!_isChat) ...[
-            AppGlassSwitchTile(
-              title: const Text('启用此功能'),
-              subtitle: const Text('启用后显示在阅读页 AI 助手的快捷操作中'),
-              value: _enabled,
-              onChanged: (v) => setState(() => _enabled = v),
-            ),
-            const SizedBox(height: 8),
-          ],
-          if (!_builtin)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 14),
-              child: AppGlassTextField(
-                controller: _name,
-                decoration: const InputDecoration(
-                    labelText: '功能名称', border: OutlineInputBorder()),
-              ),
-            ),
-          DropdownButtonFormField<String>(
-            key: ValueKey('prov_$effectiveProviderId'),
-            initialValue: effectiveProviderId,
-            decoration: const InputDecoration(
-                labelText: '绑定供应商', border: OutlineInputBorder()),
-            items: [
-              const DropdownMenuItem(value: '', child: Text('默认(最上方供应商)')),
-              if (boundDisabled != null)
-                DropdownMenuItem(
-                  value: boundDisabled.id,
-                  child: Text('${boundDisabled.name} (已停用)'),
+      body: SingleChildScrollView(
+        physics: const BouncingScrollPhysics(),
+        padding: const EdgeInsets.only(top: 12, bottom: 36),
+        child: HigContentContainer(
+          maxWidth: context.higReadableMaxWidth,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (!widget.initial.builtin) ...[
+                const HigSectionHeader(title: '功能名称'),
+                GlassCard(
+                  padding: const EdgeInsets.all(14),
+                  child: AppGlassTextField(
+                    controller: _name,
+                    decoration: const InputDecoration(
+                      hintText: '如 人物关系梳理、异常机制解析',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                  ),
                 ),
-              for (final p in enabledProviders)
-                DropdownMenuItem(
-                    value: p.id, child: Text('${p.name} (${p.model.trim()})')),
-            ],
-            onChanged: (v) => setState(() => _providerId = v ?? ''),
-          ),
-          const SizedBox(height: 14),
-          AppGlassTextField(
-            controller: _model,
-            decoration: const InputDecoration(
-              labelText: '模型覆盖 (可选)',
-              hintText: '留空使用供应商默认模型',
-              border: OutlineInputBorder(),
-            ),
-          ),
-          const SizedBox(height: 14),
-          DropdownButtonFormField<String>(
-            key: ValueKey('ctx_$_contextMode'),
-            initialValue: _contextMode,
-            decoration: const InputDecoration(
-                labelText: '文档上下文模式', border: OutlineInputBorder()),
-            items: const [
-              DropdownMenuItem(value: 'tool', child: Text('工具读取(默认,省 token)')),
-              DropdownMenuItem(value: 'inject', child: Text('注入正文(兼容性最好)')),
-              DropdownMenuItem(value: 'none', child: Text('不携带文档')),
-            ],
-            onChanged: (v) => setState(() => _contextMode = v ?? 'tool'),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            _contextMode == 'tool'
-                ? 'AI 通过 read_document 工具自行分段读取正文,需要供应商支持 Function Calling;对话短回复时显著省 token。'
-                : _contextMode == 'none'
-                    ? '提示词中的 {title} / {content} 会被置空。'
-                    : '自动把当前阅读的文档标题与正文填入 {title} / {content} 占位符。',
-            style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.outline),
-          ),
-          const Divider(height: 24),
-          Text('系统提示词 (System)', style: Theme.of(context).textTheme.titleSmall),
-          const SizedBox(height: 6),
-          AppGlassTextField(
-            controller: _system,
-            maxLines: 4,
-            decoration: const InputDecoration(
-              hintText: '设定 AI 的角色与回答风格,可使用 {title} {content} 占位符',
-              border: OutlineInputBorder(),
-            ),
-          ),
-          const SizedBox(height: 14),
-          if (!_isChat) ...[
-            Text('用户提示词模板', style: Theme.of(context).textTheme.titleSmall),
-            const SizedBox(height: 6),
-            AppGlassTextField(
-              controller: _user,
-              maxLines: 6,
-              decoration: const InputDecoration(
-                hintText: '点击快捷按钮时发送的内容,支持 {title} 与 {content} 占位符',
-                border: OutlineInputBorder(),
+                const SizedBox(height: HIG.groupSpacing + 6),
+              ],
+              const HigSectionHeader(title: '模型与上下文'),
+              HigGroupedSection(
+                dividerIndent: 52,
+                children: [
+                  _HigPickerTile<String>(
+                    title: '指定供应商',
+                    valueLabel: _currentProviderLabel(),
+                    currentValue: _providerId,
+                    leadingIcon: Icons.hub_outlined,
+                    options: [
+                      const (
+                        value: '',
+                        label: '默认（优先供应商）',
+                        subtitle: '自动使用列表最上方的可用供应商',
+                      ),
+                      for (final p in widget.providers)
+                        (
+                          value: p.id,
+                          label: p.enabled ? p.name : '${p.name}（已禁用）',
+                          subtitle: '${p.type.label} · ${p.model.trim()}',
+                        ),
+                    ],
+                    onSelected: (v) => setState(() => _providerId = v),
+                  ),
+                  _HigPickerTile<String>(
+                    title: '文档上下文模式',
+                    valueLabel: _contextModeLabel(_contextMode),
+                    currentValue: _contextMode,
+                    leadingIcon: Icons.article_outlined,
+                    options: const [
+                      (
+                        value: 'tool',
+                        label: '工具读取（默认，省 Token）',
+                        subtitle: 'AI 按需调用 read_document 分段读取正文',
+                      ),
+                      (
+                        value: 'inject',
+                        label: '直接注入全文',
+                        subtitle: '按字数上限直接附带正文，兼容全部模型',
+                      ),
+                      (
+                        value: 'none',
+                        label: '不附带文档',
+                        subtitle: '仅发送提示词与对话内容，不附带当前文章',
+                      ),
+                    ],
+                    onSelected: (v) => setState(() => _contextMode = v),
+                  ),
+                ],
               ),
-            ),
-          ] else
-            _hintCard(
-              context,
-              Icons.forum_outlined,
-              '自由对话模式',
-              '对话页的输入框即此功能;系统提示词中的 {title} / {content} 会在对话开始时替换为当前文档。',
-            ),
-        ],
+              Padding(
+                padding: const EdgeInsets.fromLTRB(6, 8, 6, 0),
+                child: Text(
+                  _contextModeDesc(_contextMode),
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: cs.onSurfaceVariant,
+                    height: 1.45,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              GlassCard(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '覆盖模型名（可选）',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: cs.onSurfaceVariant,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    AppGlassTextField(
+                      controller: _model,
+                      decoration: const InputDecoration(
+                        hintText: '留空则使用所选供应商的默认模型',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: HIG.groupSpacing + 6),
+              const HigSectionHeader(
+                title: '系统提示词（System）',
+                subtitle: '设定 AI 的角色、语气与回答准则',
+              ),
+              GlassCard(
+                padding: const EdgeInsets.all(14),
+                child: AppGlassTextField(
+                  controller: _sys,
+                  minLines: 4,
+                  maxLines: 8,
+                  decoration: const InputDecoration(
+                    hintText: '输入系统提示词…',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ),
+              const SizedBox(height: HIG.groupSpacing + 6),
+              if (!isChat) ...[
+                const HigSectionHeader(
+                  title: '用户提示词模板（User）',
+                  subtitle: '支持占位符 {title}（文档标题）与 {content}（文档正文）',
+                ),
+                GlassCard(
+                  padding: const EdgeInsets.all(14),
+                  child: AppGlassTextField(
+                    controller: _user,
+                    minLines: 4,
+                    maxLines: 8,
+                    decoration: const InputDecoration(
+                      hintText: '输入用户提示词模板…',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                ),
+              ] else
+                GlassCard(
+                  padding: const EdgeInsets.all(14),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(
+                        Icons.chat_outlined,
+                        size: 20,
+                        color: cs.primary,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '自由对话模式',
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .titleSmall
+                                  ?.copyWith(fontWeight: FontWeight.w600),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              '聊天页底部的输入框即使用此功能；系统提示词中的 {title} 与 {content} 会在对话开始时自动替换为当前文档。',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                color: cs.onSurfaceVariant,
+                                height: 1.45,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ),
       ),
     );
   }
