@@ -1866,19 +1866,16 @@ $content
                       WebViewWidget(controller: _webController!),
                       ValueListenableBuilder<SelectionReport?>(
                         valueListenable: _selection,
-                        builder: (context, sel, _) => (sel == null)
-                            ? const SizedBox.shrink()
-                            : SelectionMenu(
-                                selRect: sel.rect,
-                                selectedText: sel.text,
-                                bg: pal.bgColor,
-                                fg: pal.fgColor,
-                                border: pal.borderColor,
-                                dark: pal.isDarkTheme,
-                                quick: _selectionQuick(),
-                                items: _selectionItems(),
-                                onAction: _handleSelectionAction,
-                              ),
+                        builder: (context, sel, _) => SelectionMenuHost(
+                          selection: sel,
+                          bg: pal.bgColor,
+                          fg: pal.fgColor,
+                          border: pal.borderColor,
+                          dark: pal.isDarkTheme,
+                          quick: _selectionQuick(),
+                          items: _selectionItems(),
+                          onAction: _handleSelectionAction,
+                        ),
                       ),
                       if (_readingPct > 0)
                         Positioned(
