@@ -214,8 +214,9 @@ String buildLvdouTtsRuntimeJs() {
       if (!item || item.m !== 'replace' || !item.s) continue;
       var s = item.s, t = item.t || '';
       var isAsciiWord = /^[A-Za-z0-9_]+$/.test(s);
-      var re = new RegExp(isAsciiWord ? '\\b' + escapeRegExp(s) + '\\b' : escapeRegExp(s), isAsciiWord ? 'gi' : 'g');
-      text = text.replace(re, t);
+      var hasLatin = /[A-Za-z]/.test(s);
+      var re = new RegExp(isAsciiWord ? '\\b' + escapeRegExp(s) + '\\b' : escapeRegExp(s), hasLatin ? 'gi' : 'g');
+      text = text.replace(re, function(){ return t; });
     }
     return text;
   }
@@ -257,8 +258,28 @@ String buildLvdouTtsRuntimeJs() {
   }
 
   function splitSentences(text) {
-    var m = text.match(/[^\n。！？!?；;]+[。！？!?；;]*/g);
-    return m || (text.trim() ? [text.trim()] : []);
+    var m = text.match(/[^\n。！？!?；;]+[。！？!?；;]*/g) || (text.trim() ? [text.trim()] : []);
+    var out = [];
+    for (var i = 0; i < m.length; i++) {
+      var s = m[i].trim();
+      if (!s) continue;
+      if (s.length <= 80) {
+        out.push(s);
+      } else {
+        var subs = s.match(/[^，,、]+[，,、]*/g) || [s];
+        var buf = '';
+        for (var j = 0; j < subs.length; j++) {
+          if (buf.length + subs[j].length > 80 && buf) {
+            out.push(buf.trim());
+            buf = subs[j];
+          } else {
+            buf += subs[j];
+          }
+        }
+        if (buf.trim()) out.push(buf.trim());
+      }
+    }
+    return out;
   }
 
   function toReading(ex, text) {

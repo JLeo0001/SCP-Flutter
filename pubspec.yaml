@@ -21,6 +21,7 @@ dependencies:
   shared_preferences: ^2.2.2
   # HTML渲染
   webview_flutter: ^4.8.0
+  webview_flutter_android: ^4.10.0
   # URL启动
   url_launcher: ^6.2.2
   # 应用信息

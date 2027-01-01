@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:webview_flutter/webview_flutter.dart';
+import 'package:webview_flutter_android/webview_flutter_android.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../core/constants.dart';
 import '../../core/ai/ai_models.dart';
@@ -233,6 +234,12 @@ class _DetailPageState extends State<DetailPage> with WidgetsBindingObserver, Ro
       ..addJavaScriptChannel('Reader', onMessageReceived: _onReaderMessage)
       ..addJavaScriptChannel('Selection', onMessageReceived: _onSelectionMessage);
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    if (ctrl.platform is AndroidWebViewController) {
+      final androidCtrl = ctrl.platform as AndroidWebViewController;
+      await androidCtrl.setMediaPlaybackRequiresUserGesture(false);
+      await androidCtrl.setMixedContentMode(MixedContentMode.alwaysAllow);
+    }
+    if (!mounted) return;
     final ts = double.tryParse(PreferenceService.getDetailTextSize().replaceAll('px', '')) ?? 16;
     final showImg = PreferenceService.getShowImages();
     final autoSpeed = PreferenceService.getAutoScrollSpeed();

@@ -53,15 +53,19 @@ class _TtsLexiconPageState extends State<TtsLexiconPage> {
   }
 
   Future<void> _openEditor({TtsLexiconEntry? existing}) async {
+    final isOverride = existing?.isBuiltin == true;
     final sourceCtrl = TextEditingController(text: existing?.source ?? '');
     final targetCtrl = TextEditingController(text: existing?.target ?? '');
     var mode = existing?.mode ?? TtsLexiconMode.replace;
+    String? errMsg;
 
     final saved = await showDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setLocal) => AlertDialog(
-          title: Text(existing == null ? '新增词条' : '编辑词条'),
+          title: Text(existing == null
+              ? '新增词条'
+              : (isOverride ? '覆盖内置词条' : '编辑词条')),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -105,6 +109,7 @@ class _TtsLexiconPageState extends State<TtsLexiconPage> {
                         ? '1–4 表示四声，5 表示轻声，音节间用空格分隔'
                         : '送入拼音模型前自动替换为该文本',
                     border: const OutlineInputBorder(),
+                    errorText: errMsg,
                   ),
                 ),
               ],
@@ -119,7 +124,10 @@ class _TtsLexiconPageState extends State<TtsLexiconPage> {
               onPressed: () {
                 final src = sourceCtrl.text.trim();
                 final tgt = targetCtrl.text.trim();
-                if (src.isEmpty || tgt.isEmpty) return;
+                if (src.isEmpty || tgt.isEmpty) {
+                  setLocal(() => errMsg = '请填写原文和目标读法');
+                  return;
+                }
                 Navigator.pop(ctx, true);
               },
               child: const Text('保存'),
@@ -131,7 +139,7 @@ class _TtsLexiconPageState extends State<TtsLexiconPage> {
 
     if (saved == true) {
       final entry = TtsLexiconEntry(
-        id: existing?.id ?? 'c_${DateTime.now().microsecondsSinceEpoch}',
+        id: (existing == null || isOverride) ? 'c_${DateTime.now().microsecondsSinceEpoch}' : existing.id,
         source: sourceCtrl.text.trim(),
         target: targetCtrl.text.trim(),
         mode: mode,
@@ -311,7 +319,7 @@ class _TtsLexiconPageState extends State<TtsLexiconPage> {
                             return GlassCard(
                               child: ListTile(
                                 contentPadding: const EdgeInsets.fromLTRB(14, 2, 8, 2),
-                                onTap: e.isBuiltin ? null : () => _openEditor(existing: e),
+                                onTap: () => _openEditor(existing: e),
                                 title: Row(
                                   children: [
                                     Flexible(
