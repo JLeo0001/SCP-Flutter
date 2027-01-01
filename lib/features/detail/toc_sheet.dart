@@ -33,6 +33,8 @@ class ReadingTocSheet extends StatefulWidget {
   final ValueChanged<TocItem> onSelect;
   final VoidCallback onJumpTop;
   final VoidCallback onJumpBottom;
+  final bool embedded;
+  final VoidCallback? onClose;
 
   const ReadingTocSheet({
     super.key,
@@ -43,6 +45,8 @@ class ReadingTocSheet extends StatefulWidget {
     required this.onSelect,
     required this.onJumpTop,
     required this.onJumpBottom,
+    this.embedded = false,
+    this.onClose,
   });
 
   @override
@@ -119,12 +123,12 @@ class _ReadingTocSheetState extends State<ReadingTocSheet> {
       child: Padding(
         padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
         child: Column(
-          mainAxisSize: MainAxisSize.min,
+          mainAxisSize: widget.embedded ? MainAxisSize.max : MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             // ── 1. 顶栏：大标题 + 元信息 + 关闭按钮（HIG 16pt 边距）──
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 4, 16, 10),
+              padding: EdgeInsets.fromLTRB(20, widget.embedded ? 14 : 4, 16, 10),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
@@ -234,7 +238,7 @@ class _ReadingTocSheetState extends State<ReadingTocSheet> {
                       label: '顶部',
                       onTap: () {
                         HapticFeedback.selectionClick();
-                        Navigator.pop(context);
+                        if (!widget.embedded) Navigator.pop(context);
                         widget.onJumpTop();
                       },
                     ),
@@ -258,7 +262,7 @@ class _ReadingTocSheetState extends State<ReadingTocSheet> {
                       label: '底部',
                       onTap: () {
                         HapticFeedback.selectionClick();
-                        Navigator.pop(context);
+                        if (!widget.embedded) Navigator.pop(context);
                         widget.onJumpBottom();
                       },
                     ),
@@ -304,7 +308,7 @@ class _ReadingTocSheetState extends State<ReadingTocSheet> {
                             radius: const Radius.circular(4),
                             child: ListView.separated(
                               controller: _scroll,
-                              shrinkWrap: true,
+                              shrinkWrap: !widget.embedded,
                               physics: const BouncingScrollPhysics(),
                               padding: const EdgeInsets.symmetric(vertical: 4),
                               itemCount: filtered.length,
@@ -358,7 +362,7 @@ class _ReadingTocSheetState extends State<ReadingTocSheet> {
       child: InkWell(
         onTap: () {
           HapticFeedback.selectionClick();
-          Navigator.pop(context);
+          if (!widget.embedded) Navigator.pop(context);
           widget.onSelect(item);
         },
         child: ConstrainedBox(
@@ -512,7 +516,7 @@ class _ReadingTocSheetState extends State<ReadingTocSheet> {
       message: '关闭目录',
       child: InkWell(
         borderRadius: BorderRadius.circular(16),
-        onTap: () => Navigator.pop(context),
+        onTap: () => widget.embedded ? widget.onClose?.call() : Navigator.pop(context),
         child: Container(
           width: 32,
           height: 32,

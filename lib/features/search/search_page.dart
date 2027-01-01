@@ -144,6 +144,7 @@ class _SearchPageState extends State<SearchPage> {
                   ),
                 )
               : HigContentContainer(
+                  maxWidth: context.isTwoColumnLayout ? 1080 : 820,
                   padding: EdgeInsets.symmetric(horizontal: marginH),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -161,75 +162,90 @@ class _SearchPageState extends State<SearchPage> {
                           ),
                         ),
                       Expanded(
-                        child: ListView.builder(
-                          physics: const BouncingScrollPhysics(),
-                          padding: const EdgeInsets.only(top: 8, bottom: 24),
-                          itemCount: _results.length,
-                          itemBuilder: (context, i) {
-                            final item = _results[i];
-                            final link = item['link'] as String? ?? '';
-                            final title = item['title'] as String? ?? '';
-                            final snippet = item['snippet'] as String? ?? '';
-                            final scpType = item['scp_type'] as int?;
-                            final index = item['_index'] as int?;
-
-                            return AppPressable(
-                              pressedScale: 0.985,
-                              child: GlassCard(
-                                margin: const EdgeInsets.only(bottom: 8),
-                                child: AppGlassListTile(
-                                  leading: Icon(
-                                    _typeIcon(scpType),
-                                    size: 20,
-                                    color: cs.primary.withValues(alpha: 0.75),
-                                  ),
-                                  title: Text(
-                                    title,
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                  subtitle: snippet.isNotEmpty
-                                      ? Padding(
-                                          padding: const EdgeInsets.only(top: 4),
-                                          child: Text(
-                                            _stripTags(snippet),
-                                            maxLines: 2,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: TextStyle(
-                                              fontSize: HIG.caption1,
-                                              color: cs.onSurface
-                                                  .withValues(alpha: 0.55),
-                                            ),
-                                          ),
-                                        )
-                                      : null,
-                                  trailing:
-                                      const Icon(Icons.chevron_right, size: 18),
-                                  onTap: () {
-                                    final cleanLink = link.startsWith('/')
-                                        ? link.substring(1)
-                                        : link;
-                                    Navigator.push(
-                                      context,
-                                      MaterialPageRoute(
-                                        builder: (_) => DetailPage(
-                                          link: cleanLink,
-                                          title: title,
-                                          scpType: scpType,
-                                          index: index,
-                                        ),
-                                      ),
-                                    );
-                                  },
+                        child: context.isTwoColumnLayout
+                            ? GridView.builder(
+                                physics: const BouncingScrollPhysics(),
+                                padding: const EdgeInsets.only(top: 8, bottom: 24),
+                                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                                  crossAxisCount: 2,
+                                  crossAxisSpacing: 12,
+                                  mainAxisSpacing: 8,
+                                  mainAxisExtent: 86,
                                 ),
+                                itemCount: _results.length,
+                                itemBuilder: (context, i) => _buildResultCard(context, cs, _results[i], inGrid: true),
+                              )
+                            : ListView.builder(
+                                physics: const BouncingScrollPhysics(),
+                                padding: const EdgeInsets.only(top: 8, bottom: 24),
+                                itemCount: _results.length,
+                                itemBuilder: (context, i) => _buildResultCard(context, cs, _results[i]),
                               ),
-                            );
-                          },
-                        ),
                       ),
                     ],
                   ),
                 ),
+    );
+  }
+
+  Widget _buildResultCard(
+    BuildContext context,
+    ColorScheme cs,
+    Map<String, dynamic> item, {
+    bool inGrid = false,
+  }) {
+    final link = item['link'] as String? ?? '';
+    final title = item['title'] as String? ?? '';
+    final snippet = item['snippet'] as String? ?? '';
+    final scpType = item['scp_type'] as int?;
+    final index = item['_index'] as int?;
+
+    return AppPressable(
+      pressedScale: 0.985,
+      child: GlassCard(
+        margin: inGrid ? EdgeInsets.zero : const EdgeInsets.only(bottom: 8),
+        child: AppGlassListTile(
+          leading: Icon(
+            _typeIcon(scpType),
+            size: 20,
+            color: cs.primary.withValues(alpha: 0.75),
+          ),
+          title: Text(
+            title,
+            maxLines: inGrid ? 1 : 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+          subtitle: snippet.isNotEmpty
+              ? Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text(
+                    _stripTags(snippet),
+                    maxLines: inGrid ? 1 : 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: HIG.caption1,
+                      color: cs.onSurface.withValues(alpha: 0.55),
+                    ),
+                  ),
+                )
+              : null,
+          trailing: const Icon(Icons.chevron_right, size: 18),
+          onTap: () {
+            final cleanLink = link.startsWith('/') ? link.substring(1) : link;
+            Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => DetailPage(
+                  link: cleanLink,
+                  title: title,
+                  scpType: scpType,
+                  index: index,
+                ),
+              ),
+            );
+          },
+        ),
+      ),
     );
   }
 

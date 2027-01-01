@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../core/constants.dart';
 import '../../core/services/category_map.dart';
 import 'doc_list_page.dart';
+import '../../core/theme/hig_layout.dart';
 import '../../core/theme/liquid_glass.dart';
 
 /// 入口类型 → 自定义图标资产
@@ -31,15 +32,15 @@ class GroupListPage extends StatelessWidget {
     final assetIcon = _entryIcons[entryType];
     return Scaffold(
       appBar: AppGlassAppBar(title: Text(title)),
-      body: ListView.builder(
-        padding: const EdgeInsets.all(8),
+      body: HigAdaptiveCardList(
         itemCount: cats.length,
+        mainAxisExtent: 68,
         itemBuilder: (_, i) {
           final cat = cats[i];
           final name = categoryNames[cat] ?? '其他';
           final icon = categoryIcons[cat] ?? Icons.folder_outlined;
           return GlassCard(
-            margin: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            margin: EdgeInsets.zero,
             child: AppGlassListTile(
               leading: CircleAvatar(
                 radius: 20,

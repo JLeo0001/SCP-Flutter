@@ -1796,13 +1796,21 @@ Future<T?> showAppGlassBottomSheet<T>({
   Color? backgroundColor,
 }) {
   final glass = context.liquidGlass.enabled;
+  final screenSize = MediaQuery.sizeOf(context);
+  final effectiveConstraints = constraints != null
+      ? (screenSize.width >= 680 && !constraints.hasBoundedWidth
+          ? constraints.copyWith(maxWidth: 560)
+          : constraints)
+      : (screenSize.width >= 680
+          ? const BoxConstraints(maxWidth: 560)
+          : null);
   if (!glass) {
     return showModalBottomSheet<T>(
       context: context,
       isScrollControlled: isScrollControlled,
       shape: shape,
       showDragHandle: showDragHandle,
-      constraints: constraints,
+      constraints: effectiveConstraints,
       backgroundColor: backgroundColor,
       builder: builder,
     );
@@ -1812,7 +1820,7 @@ Future<T?> showAppGlassBottomSheet<T>({
     isScrollControlled: isScrollControlled,
     backgroundColor: Colors.transparent,
     elevation: 0,
-    constraints: constraints,
+    constraints: effectiveConstraints,
     builder: (ctx) => Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
       child: lg.GlassContainer(

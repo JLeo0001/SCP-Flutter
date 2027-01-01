@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../core/backend/backend_service.dart';
 import '../detail/detail_page.dart';
+import '../../core/theme/hig_layout.dart';
 import '../../core/theme/liquid_glass.dart';
 
 /// 最近更新页
@@ -93,13 +94,19 @@ class _FeedTabState extends State<_FeedTab> {
     }
     return RefreshIndicator(
       onRefresh: _load,
-      child: ListView.builder(
-        itemCount: _items.length,
-        itemBuilder: (context, i) => AppGlassListTile(
-          title: Text(_items[i].title, maxLines: 2, overflow: TextOverflow.ellipsis),
-          trailing: const Icon(Icons.chevron_right, size: 18),
-          onTap: () => Navigator.push(context,
-              MaterialPageRoute(builder: (_) => DetailPage(link: _items[i].link, title: _items[i].title))),
+      child: HigContentContainer(
+        maxWidth: 920,
+        padding: EdgeInsets.symmetric(
+          horizontal: context.isRegularWidth ? 16 : 0,
+        ),
+        child: ListView.builder(
+          itemCount: _items.length,
+          itemBuilder: (context, i) => AppGlassListTile(
+            title: Text(_items[i].title, maxLines: 2, overflow: TextOverflow.ellipsis),
+            trailing: const Icon(Icons.chevron_right, size: 18),
+            onTap: () => Navigator.push(context,
+                MaterialPageRoute(builder: (_) => DetailPage(link: _items[i].link, title: _items[i].title))),
+          ),
         ),
       ),
     );

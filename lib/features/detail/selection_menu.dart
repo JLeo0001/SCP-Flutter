@@ -1,19 +1,20 @@
 import 'dart:convert';
 import 'dart:math' as math;
-import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderProxyBox;
 import 'package:flutter/services.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart' as lg;
 
 import '../../core/theme/app_motion.dart';
+import '../../core/theme/app_theme.dart';
 import '../../core/theme/liquid_glass.dart';
 
 /// ═══════════════════════════════════════════════════════════
-///  应用内阅读页长按/框选浮动菜单 —— Apple HIG + 液态玻璃风格
-///  · 紧凑主操作条：图标 + 清晰短标签，一眼可辨、不拥挤
-///  · 可展开更多面板：选段预览 + 字数统计 + 分组动作列表
-///  · 弹性弹出 + 滚动平滑跟随 + 触觉反馈 + 全阅读主题自适应
+///  应用内阅读页长按/框选浮动菜单 —— 完整适配双主题（默认主题 & 液态玻璃）
+///  · 默认主题：实心高对比 Material / HIG 浮层卡片，无模糊拖影，贴合阅读底色
+///  · 液态玻璃：原生 LiquidRoundedSuperellipse 玻璃容器 + 镜面高光边 + 玻璃令牌色
+///  · 自适应横屏与大屏：宽度自适应，短高横屏展开态自动限高可滚动
 /// ═══════════════════════════════════════════════════════════
 
 /// WebView `Selection` 通道消息解析
@@ -134,8 +135,6 @@ class SelectionMenu extends StatefulWidget {
 }
 
 class _SelectionMenuState extends State<SelectionMenu> with SingleTickerProviderStateMixin {
-  static const double _menuWidth = 260;
-
   late final AnimationController _pop = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 200),
@@ -161,11 +160,17 @@ class _SelectionMenuState extends State<SelectionMenu> with SingleTickerProvider
     if (reduce && _pop.value < 1.0) {
       _pop.value = 1.0;
     }
-    final est = _menuSize ?? const Size(_menuWidth, 58);
     return Positioned.fill(
       child: LayoutBuilder(builder: (context, cons) {
+        final targetWidth = (cons.maxWidth >= 600 ? 284.0 : 260.0)
+            .clamp(220.0, math.max(220.0, cons.maxWidth - 16))
+            .toDouble();
+        final est = _menuSize ?? Size(targetWidth, 58);
         final pos = computeMenuOffset(sel: widget.selRect, menu: est, bounds: cons.biggest);
         final growFromTop = pos.dy >= widget.selRect.center.dy;
+        // 横屏/短屏下限制展开区最大高度，避免更多列表超出可视区域
+        final maxExpandedHeight = math.max(120.0, math.min(280.0, cons.maxHeight - 96));
+
         return Stack(children: [
           AnimatedPositioned(
             duration: reduce ? Duration.zero : const Duration(milliseconds: 90),
@@ -181,7 +186,7 @@ class _SelectionMenuState extends State<SelectionMenu> with SingleTickerProvider
                     CurvedAnimation(parent: _pop, curve: AppMotion.springBounce),
                   ),
                   alignment: growFromTop ? Alignment.topCenter : Alignment.bottomCenter,
-                  child: _card(context),
+                  child: _card(context, targetWidth, maxExpandedHeight),
                 ),
               ),
             ),
@@ -199,121 +204,166 @@ class _SelectionMenuState extends State<SelectionMenu> with SingleTickerProvider
     });
   }
 
-  Widget _card(BuildContext context) {
+  Widget _card(BuildContext context, double menuWidth, double maxExpandedHeight) {
     final glass = context.liquidGlass.enabled;
     final cs = Theme.of(context).colorScheme;
-    final accent = widget.dark ? cs.primaryContainer : cs.primary;
-    final surfaceColor = glass
-        ? (widget.dark
-            ? widget.bg.withValues(alpha: 0.72)
-            : Colors.white.withValues(alpha: 0.78))
-        : widget.bg.withValues(alpha: widget.dark ? 0.92 : 0.95);
-    final borderColor = glass
-        ? Colors.white.withValues(alpha: widget.dark ? 0.16 : 0.72)
-        : widget.border.withValues(alpha: widget.dark ? 0.65 : 0.85);
+    final tokens = GlassTokens.of(widget.dark ? Brightness.dark : Brightness.light);
+    final accent = glass
+        ? tokens.accent
+        : (widget.dark ? cs.primaryContainer : cs.primary);
+    final content = _menuContent(
+      accent: accent,
+      glass: glass,
+      tokens: tokens,
+      maxExpandedHeight: maxExpandedHeight,
+    );
 
-    return Container(
-      width: _menuWidth,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: borderColor, width: 0.8),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: widget.dark ? 0.45 : 0.14),
-            blurRadius: 24,
-            spreadRadius: -2,
-            offset: const Offset(0, 10),
-          ),
-          BoxShadow(
-            color: Colors.black.withValues(alpha: widget.dark ? 0.22 : 0.06),
-            blurRadius: 6,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(16),
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: glass ? 24 : 18, sigmaY: glass ? 24 : 18),
-          child: Material(
-            type: MaterialType.transparency,
-            child: Container(
-              decoration: BoxDecoration(
-                color: surfaceColor,
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [
-                    Colors.white.withValues(alpha: widget.dark ? 0.06 : 0.22),
-                    Colors.transparent,
-                  ],
-                ),
+    if (glass) {
+      // ── 液态玻璃主题：原生超椭圆玻璃容器 + 高可读透光底色 + 玻璃高光边 ──
+      final glassBacking = widget.dark
+          ? Color.alphaBlend(
+              tokens.frostCenter.withValues(alpha: 0.45),
+              widget.bg.withValues(alpha: 0.78),
+            )
+          : Color.alphaBlend(
+              Colors.white.withValues(alpha: 0.62),
+              widget.bg.withValues(alpha: 0.80),
+            );
+      return SizedBox(
+        width: menuWidth,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(20),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: widget.dark ? 0.44 : 0.14),
+                blurRadius: 24,
+                spreadRadius: -2,
+                offset: const Offset(0, 10),
               ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(6, 5, 6, 5),
-                    child: Row(
-                      children: [
-                        for (final a in widget.quick)
-                          Expanded(child: _quickBtn(a, accent)),
-                        if (widget.items.isNotEmpty) ...[
-                          Container(
-                            width: 1,
-                            height: 26,
-                            margin: const EdgeInsets.symmetric(horizontal: 2),
-                            color: widget.fg.withValues(alpha: 0.10),
-                          ),
-                          _expandBtn(),
-                        ],
-                      ],
-                    ),
+            ],
+          ),
+          child: lg.GlassContainer(
+            shape: const lg.LiquidRoundedSuperellipse(borderRadius: 20),
+            quality: lg.GlassQuality.standard,
+            padding: EdgeInsets.zero,
+            child: Material(
+              type: MaterialType.transparency,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: glassBacking,
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(
+                    color: Colors.white.withValues(alpha: widget.dark ? 0.18 : 0.72),
+                    width: 0.8,
                   ),
-                  if (widget.items.isNotEmpty)
-                    ClipRect(
-                      child: AnimatedSize(
-                        duration: const Duration(milliseconds: 180),
-                        curve: AppMotion.spatialCurve,
-                        alignment: Alignment.topCenter,
-                        child: !_expanded
-                            ? const SizedBox(width: double.infinity)
-                            : Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  _sep(),
-                                  if (widget.selectedText.trim().isNotEmpty)
-                                    _selectionPreview(),
-                                  for (final a in widget.items)
-                                    _listItem(a, accent),
-                                  const SizedBox(height: 5),
-                                ],
-                              ),
-                      ),
-                    ),
-                ],
+                ),
+                child: content,
               ),
             ),
           ),
         ),
+      );
+    }
+
+    // ── 默认主题（Material / HIG）：实心浮层卡片，与阅读底色拉出清晰层次 ──
+    final solidSurface = widget.dark
+        ? Color.alphaBlend(Colors.white.withValues(alpha: 0.08), widget.bg)
+        : Color.alphaBlend(Colors.white.withValues(alpha: 0.65), widget.bg);
+    final solidBorder = widget.border.withValues(alpha: widget.dark ? 0.85 : 0.92);
+
+    return SizedBox(
+      width: menuWidth,
+      child: Material(
+        color: solidSurface,
+        elevation: widget.dark ? 8 : 6,
+        shadowColor: Colors.black.withValues(alpha: widget.dark ? 0.55 : 0.22),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(HIG.dialogRadius),
+          side: BorderSide(color: solidBorder, width: 0.8),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: content,
       ),
     );
   }
 
-  Widget _sep() => Container(
-        height: 1,
-        margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
-        color: widget.fg.withValues(alpha: 0.08),
-      );
+  Widget _menuContent({
+    required Color accent,
+    required bool glass,
+    required GlassTokens tokens,
+    required double maxExpandedHeight,
+  }) {
+    final sepColor = glass
+        ? tokens.textMuted.withValues(alpha: 0.18)
+        : widget.fg.withValues(alpha: 0.10);
 
-  Widget _selectionPreview() {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(6, 5, 6, 5),
+          child: Row(
+            children: [
+              for (final a in widget.quick)
+                Expanded(child: _quickBtn(a, accent, glass)),
+              if (widget.items.isNotEmpty) ...[
+                Container(
+                  width: 1,
+                  height: 26,
+                  margin: const EdgeInsets.symmetric(horizontal: 2),
+                  color: sepColor,
+                ),
+                _expandBtn(),
+              ],
+            ],
+          ),
+        ),
+        if (widget.items.isNotEmpty)
+          ClipRect(
+            child: AnimatedSize(
+              duration: const Duration(milliseconds: 180),
+              curve: AppMotion.spatialCurve,
+              alignment: Alignment.topCenter,
+              child: !_expanded
+                  ? const SizedBox(width: double.infinity)
+                  : ConstrainedBox(
+                      constraints: BoxConstraints(maxHeight: maxExpandedHeight),
+                      child: SingleChildScrollView(
+                        physics: const BouncingScrollPhysics(),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              height: 1,
+                              margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+                              color: sepColor,
+                            ),
+                            if (widget.selectedText.trim().isNotEmpty)
+                              _selectionPreview(glass, tokens),
+                            for (final a in widget.items)
+                              _listItem(a, accent, glass),
+                            const SizedBox(height: 5),
+                          ],
+                        ),
+                      ),
+                    ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _selectionPreview(bool glass, GlassTokens tokens) {
     final cleaned = widget.selectedText.trim().replaceAll(RegExp(r'\s+'), ' ');
     final count = cleaned.length;
     return Container(
       margin: const EdgeInsets.fromLTRB(8, 4, 8, 4),
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
-        color: widget.fg.withValues(alpha: widget.dark ? 0.07 : 0.045),
+        color: glass
+            ? tokens.well
+            : widget.fg.withValues(alpha: widget.dark ? 0.07 : 0.05),
         borderRadius: BorderRadius.circular(10),
       ),
       child: Row(
@@ -328,7 +378,7 @@ class _SelectionMenuState extends State<SelectionMenu> with SingleTickerProvider
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 fontSize: 11.5,
-                color: widget.fg.withValues(alpha: 0.7),
+                color: widget.fg.withValues(alpha: 0.72),
                 height: 1.2,
               ),
             ),
@@ -347,13 +397,13 @@ class _SelectionMenuState extends State<SelectionMenu> with SingleTickerProvider
     );
   }
 
-  Widget _quickBtn(SelectionAction a, Color accent) {
+  Widget _quickBtn(SelectionAction a, Color accent, bool glass) {
     final label = a.shortLabel ?? a.label;
     final iconColor = a.highlight ? accent : widget.fg;
     return Tooltip(
       message: a.label,
       child: InkWell(
-        borderRadius: BorderRadius.circular(11),
+        borderRadius: BorderRadius.circular(glass ? 13 : 10),
         splashColor: widget.fg.withValues(alpha: 0.08),
         highlightColor: widget.fg.withValues(alpha: 0.05),
         onTap: () {
@@ -415,12 +465,12 @@ class _SelectionMenuState extends State<SelectionMenu> with SingleTickerProvider
     );
   }
 
-  Widget _listItem(SelectionAction a, Color accent) {
+  Widget _listItem(SelectionAction a, Color accent, bool glass) {
     final iconColor = a.highlight ? accent : widget.fg.withValues(alpha: 0.85);
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
       child: InkWell(
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(glass ? 12 : 9),
         splashColor: widget.fg.withValues(alpha: 0.08),
         highlightColor: widget.fg.withValues(alpha: 0.05),
         onTap: () {

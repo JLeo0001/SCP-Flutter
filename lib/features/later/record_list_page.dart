@@ -3,6 +3,7 @@ import '../../core/services/database_helper.dart';
 import '../../core/models/scp_record_model.dart';
 import '../../core/constants.dart';
 import '../detail/detail_page.dart';
+import '../../core/theme/hig_layout.dart';
 import '../../core/theme/liquid_glass.dart';
 
 /// 记录列表页 — 支持长按多选批量删除
@@ -162,7 +163,12 @@ class _RecordListPageState extends State<RecordListPage> {
         Expanded(
           child: RefreshIndicator(
             onRefresh: _loadRecords,
-            child: ListView.builder(
+            child: HigContentContainer(
+              maxWidth: 920,
+              padding: EdgeInsets.symmetric(
+                horizontal: context.isRegularWidth ? 16 : 0,
+              ),
+              child: ListView.builder(
               itemCount: _records.length,
               itemBuilder: (context, i) {
                 final record = _records[i];
@@ -226,6 +232,7 @@ class _RecordListPageState extends State<RecordListPage> {
                   ),
                 );
               },
+            ),
             ),
           ),
         ),

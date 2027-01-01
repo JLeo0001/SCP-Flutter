@@ -16,7 +16,7 @@ import '../category/doc_list_page.dart';
 import '../category/international_page.dart';
 import 'widgets/feed_item.dart';
 
-/// 首页内容 — 基于 Apple HIG Layout 视觉层级、自适应网格与 Sliver 懒加载重构
+/// 首页内容 — 基于 Apple HIG Layout 视觉层级、横屏/大屏双栏与 Sliver 懒加载
 class HomePageContent extends StatefulWidget {
   const HomePageContent({super.key});
 
@@ -63,7 +63,9 @@ class _HomePageContentState extends State<HomePageContent> {
     final cs = Theme.of(context).colorScheme;
     final marginH = context.higHorizontalMargin;
     final gridCols = context.higGridColumns;
-    final maxW = context.isRegularWidth ? 920.0 : double.infinity;
+    final twoCol = context.isTwoColumnLayout;
+    final compactH = context.isCompactHeight;
+    final maxW = context.higWideMaxWidth;
 
     return RefreshIndicator(
       onRefresh: () => _loadFeedIndex(forceRefresh: true),
@@ -76,9 +78,9 @@ class _HomePageContentState extends State<HomePageContent> {
             ),
             scrollCacheExtent: const ScrollCacheExtent.pixels(600),
             slivers: [
-              // ── 1. 快速入口（最高优先级，靠上靠前）──
+              // ── 1. 快速入口（宽屏/横屏单行 6 列，竖屏 3×2）──
               SliverPadding(
-                padding: EdgeInsets.fromLTRB(marginH, 16, marginH, 0),
+                padding: EdgeInsets.fromLTRB(marginH, compactH ? 10 : 16, marginH, 0),
                 sliver: const SliverToBoxAdapter(
                   child: HigSectionHeader(title: '快速入口'),
                 ),
@@ -90,10 +92,12 @@ class _HomePageContentState extends State<HomePageContent> {
                     crossAxisCount: gridCols,
                     mainAxisSpacing: 10,
                     crossAxisSpacing: 10,
-                    childAspectRatio: 1.08,
+                    childAspectRatio: gridCols == 6
+                        ? (compactH ? 1.25 : 1.05)
+                        : 1.08,
                   ),
                   delegate: SliverChildBuilderDelegate(
-                    (context, i) => _buildEntryTile(context, _entries[i], i, cs),
+                    (context, i) => _buildEntryTile(context, _entries[i], i, cs, compactH),
                     childCount: _entries.length,
                   ),
                 ),
@@ -101,7 +105,7 @@ class _HomePageContentState extends State<HomePageContent> {
 
               // ── 2. 快捷发现操作行（评分与标签）──
               SliverPadding(
-                padding: EdgeInsets.fromLTRB(marginH, 16, marginH, 0),
+                padding: EdgeInsets.fromLTRB(marginH, compactH ? 12 : 16, marginH, 0),
                 sliver: SliverToBoxAdapter(
                   child: Row(
                     children: [
@@ -131,47 +135,91 @@ class _HomePageContentState extends State<HomePageContent> {
                 ),
               ),
 
-              // ── 3. 最新原创（HIG 分组卡片 + 渐进披露）──
-              SliverPadding(
-                padding: EdgeInsets.fromLTRB(marginH, 24, marginH, 0),
-                sliver: SliverToBoxAdapter(
-                  child: HigSectionHeader(
-                    title: '最新原创',
-                    actionLabel: '更多',
-                    onAction: () => Navigator.push(
-                      context,
-                      MaterialPageRoute(builder: (_) => const FeedPage()),
+              // ── 3 & 4. 最新原创 / 最新翻译：横屏与大屏双栏并排，竖屏单栏堆叠 ──
+              if (twoCol)
+                SliverPadding(
+                  padding: EdgeInsets.fromLTRB(marginH, compactH ? 18 : 24, marginH, 32),
+                  sliver: SliverToBoxAdapter(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              HigSectionHeader(
+                                title: '最新原创',
+                                actionLabel: '更多',
+                                onAction: () => Navigator.push(
+                                  context,
+                                  MaterialPageRoute(builder: (_) => const FeedPage()),
+                                ),
+                              ),
+                              _buildFeedGroup(_latestCreate, cs),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 18),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              HigSectionHeader(
+                                title: '最新翻译',
+                                actionLabel: '更多',
+                                onAction: () => Navigator.push(
+                                  context,
+                                  MaterialPageRoute(builder: (_) => const FeedPage()),
+                                ),
+                              ),
+                              _buildFeedGroup(_latestTranslate, cs),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              else ...[
+                SliverPadding(
+                  padding: EdgeInsets.fromLTRB(marginH, 24, marginH, 0),
+                  sliver: SliverToBoxAdapter(
+                    child: HigSectionHeader(
+                      title: '最新原创',
+                      actionLabel: '更多',
+                      onAction: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (_) => const FeedPage()),
+                      ),
                     ),
                   ),
                 ),
-              ),
-              SliverPadding(
-                padding: EdgeInsets.symmetric(horizontal: marginH),
-                sliver: SliverToBoxAdapter(
-                  child: _buildFeedGroup(_latestCreate, cs),
+                SliverPadding(
+                  padding: EdgeInsets.symmetric(horizontal: marginH),
+                  sliver: SliverToBoxAdapter(
+                    child: _buildFeedGroup(_latestCreate, cs),
+                  ),
                 ),
-              ),
-
-              // ── 4. 最新翻译（HIG 分组卡片 + 渐进披露）──
-              SliverPadding(
-                padding: EdgeInsets.fromLTRB(marginH, 24, marginH, 0),
-                sliver: SliverToBoxAdapter(
-                  child: HigSectionHeader(
-                    title: '最新翻译',
-                    actionLabel: '更多',
-                    onAction: () => Navigator.push(
-                      context,
-                      MaterialPageRoute(builder: (_) => const FeedPage()),
+                SliverPadding(
+                  padding: EdgeInsets.fromLTRB(marginH, 24, marginH, 0),
+                  sliver: SliverToBoxAdapter(
+                    child: HigSectionHeader(
+                      title: '最新翻译',
+                      actionLabel: '更多',
+                      onAction: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (_) => const FeedPage()),
+                      ),
                     ),
                   ),
                 ),
-              ),
-              SliverPadding(
-                padding: EdgeInsets.fromLTRB(marginH, 0, marginH, 32),
-                sliver: SliverToBoxAdapter(
-                  child: _buildFeedGroup(_latestTranslate, cs),
+                SliverPadding(
+                  padding: EdgeInsets.fromLTRB(marginH, 0, marginH, 32),
+                  sliver: SliverToBoxAdapter(
+                    child: _buildFeedGroup(_latestTranslate, cs),
+                  ),
                 ),
-              ),
+              ],
             ],
           ),
         ),
@@ -180,7 +228,8 @@ class _HomePageContentState extends State<HomePageContent> {
   }
 
   Widget _buildEntryTile(
-      BuildContext context, _GridEntry e, int index, ColorScheme cs) {
+      BuildContext context, _GridEntry e, int index, ColorScheme cs, bool compactH) {
+    final iconSize = compactH ? 28.0 : 34.0;
     return AppStaggeredEntrance(
       index: index,
       child: AppPressable(
@@ -204,7 +253,10 @@ class _HomePageContentState extends State<HomePageContent> {
         child: GlassCard(
           margin: EdgeInsets.zero,
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+            padding: EdgeInsets.symmetric(
+              horizontal: 6,
+              vertical: compactH ? 6 : 10,
+            ),
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
@@ -212,26 +264,26 @@ class _HomePageContentState extends State<HomePageContent> {
                   borderRadius: BorderRadius.circular(10),
                   child: Image.asset(
                     'assets/icons/${e.asset}.png',
-                    width: 34,
-                    height: 34,
+                    width: iconSize,
+                    height: iconSize,
                     cacheWidth: 96,
                     cacheHeight: 96,
                     errorBuilder: (_, __, ___) => Container(
-                      width: 34,
-                      height: 34,
+                      width: iconSize,
+                      height: iconSize,
                       decoration: BoxDecoration(
                         color: cs.primaryContainer.withValues(alpha: 0.7),
                         borderRadius: BorderRadius.circular(10),
                       ),
-                      child: Icon(e.icon, size: 22, color: cs.primary),
+                      child: Icon(e.icon, size: compactH ? 18 : 22, color: cs.primary),
                     ),
                   ),
                 ),
-                const SizedBox(height: 8),
+                SizedBox(height: compactH ? 5 : 8),
                 Text(
                   e.label,
                   style: TextStyle(
-                    fontSize: HIG.footnote,
+                    fontSize: compactH ? HIG.caption1 : HIG.footnote,
                     fontWeight: FontWeight.w500,
                     color: cs.onSurface,
                   ),

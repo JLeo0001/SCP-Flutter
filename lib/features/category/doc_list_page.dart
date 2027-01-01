@@ -5,6 +5,7 @@ import '../../core/services/database_helper.dart';
 import '../../core/services/wikidot_client.dart';
 import '../../core/models/scp_item_model.dart';
 import 'widgets/scp_list_item.dart';
+import '../../core/theme/hig_layout.dart';
 import '../../core/theme/liquid_glass.dart';
 
 /// 文档列表页 - 对应 DocListActivity.kt
@@ -272,16 +273,22 @@ class _DocListPageState extends State<DocListPage> {
                     )
                   : RefreshIndicator(
                       onRefresh: _loadList,
-                      child: ListView.builder(
-                        itemCount: _items.length,
-                        itemBuilder: (_, i) {
-                          final item = _items[i];
-                          return ScpListItem(
-                            title: item.title,
-                            link: item.link,
-                            author: item.author,
-                          );
-                        },
+                      child: HigContentContainer(
+                        maxWidth: 920,
+                        padding: EdgeInsets.symmetric(
+                          horizontal: context.isRegularWidth ? 16 : 0,
+                        ),
+                        child: ListView.builder(
+                          itemCount: _items.length,
+                          itemBuilder: (_, i) {
+                            final item = _items[i];
+                            return ScpListItem(
+                              title: item.title,
+                              link: item.link,
+                              author: item.author,
+                            );
+                          },
+                        ),
                       ),
                     ),
     );

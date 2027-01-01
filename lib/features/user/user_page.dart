@@ -343,6 +343,134 @@ class _UserPageState extends State<UserPage>
     final job = PreferenceService.getJob();
     final hasName = nickname.isNotEmpty;
     final marginH = context.higHorizontalMargin;
+    final twoCol = context.isTwoColumnLayout;
+
+    final profileColumn = <Widget>[
+      AppStaggeredEntrance(
+        index: 0,
+        child: _buildUserCard(cs, nickname, job, hasName),
+      ),
+      if (_recentHistory.isNotEmpty) ...[
+        const SizedBox(height: 22),
+        HigSectionHeader(
+          title: '最近阅读',
+          actionLabel: '更多',
+          onAction: () => Navigator.push(
+            context,
+            MaterialPageRoute(
+                builder: (_) => const LaterPage(initialTab: 1)),
+          ),
+        ),
+        AppStaggeredEntrance(
+          index: 1,
+          child: HigGroupedSection(
+            dividerIndent: 16,
+            children: _recentHistory
+                .map((item) => AppGlassListTile(
+                      title: Text(
+                        item['title'] ?? '',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: HIG.subhead),
+                      ),
+                      trailing: Text(
+                        item['time'] ?? '',
+                        style: TextStyle(
+                          fontSize: HIG.caption1,
+                          color: cs.onSurfaceVariant,
+                        ),
+                      ),
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => DetailPage(
+                            link: item['link'] ?? '',
+                            title: item['title'] ?? '',
+                          ),
+                        ),
+                      ),
+                    ))
+                .toList(),
+          ),
+        ),
+      ],
+    ];
+
+    final settingsColumn = <Widget>[
+      const HigSectionHeader(title: '内容与数据'),
+      AppStaggeredEntrance(
+        index: 2,
+        child: HigGroupedSection(
+          children: [
+            _buildMenuItem(Icons.edit_note, '草稿箱', () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const DraftListPage()),
+              );
+            }),
+            _buildMenuItem(Icons.bookmarks_outlined, '自由收藏', () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                    builder: (_) => const FavoriteListPage()),
+              );
+            }),
+            _buildMenuItem(Icons.backup_outlined, '备份与恢复', () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const BackupPage()),
+              );
+            }),
+            _buildMenuItem(Icons.download_outlined, '文档缓存 / 本地数据', () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const DownloadPage()),
+              );
+            }),
+          ],
+        ),
+      ),
+      const SizedBox(height: 22),
+      const HigSectionHeader(title: '外观与助手'),
+      AppStaggeredEntrance(
+        index: 3,
+        child: HigGroupedSection(
+          children: [
+            _buildMenuItem(
+              Icons.auto_awesome,
+              'AI 设置',
+              () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                      builder: (_) => const AiSettingsPage()),
+                );
+              },
+            ),
+            _buildMenuItem(
+              _themeIcon(),
+              '外观模式',
+              _showAppearanceDialog,
+              trailingValue: AppTheme.appearanceLabel,
+            ),
+            _buildMenuItem(
+              AppTheme.isLiquidGlass
+                  ? Icons.lens_blur
+                  : Icons.palette_outlined,
+              '主题样式',
+              _showThemeStyleDialog,
+              trailingValue: AppTheme.styleLabel,
+            ),
+            _buildMenuItem(Icons.info_outline, '关于', () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const AboutPage()),
+              );
+            }),
+          ],
+        ),
+      ),
+    ];
 
     return Scaffold(
       appBar: AppGlassAppBar(title: const Text('我的')),
@@ -350,140 +478,37 @@ class _UserPageState extends State<UserPage>
         physics: const BouncingScrollPhysics(),
         padding: EdgeInsets.fromLTRB(marginH, 16, marginH, 36),
         child: HigContentContainer(
+          maxWidth: twoCol ? 1120 : 820,
           padding: EdgeInsets.zero,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // ── 1. 调查员档案卡片 ──
-              AppStaggeredEntrance(
-                index: 0,
-                child: _buildUserCard(cs, nickname, job, hasName),
-              ),
-
-              // ── 2. 最近阅读（渐进披露分组）──
-              if (_recentHistory.isNotEmpty) ...[
+              if (twoCol)
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      flex: 5,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: profileColumn,
+                      ),
+                    ),
+                    const SizedBox(width: 20),
+                    Expanded(
+                      flex: 6,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: settingsColumn,
+                      ),
+                    ),
+                  ],
+                )
+              else ...[
+                ...profileColumn,
                 const SizedBox(height: 22),
-                HigSectionHeader(
-                  title: '最近阅读',
-                  actionLabel: '更多',
-                  onAction: () => Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                        builder: (_) => const LaterPage(initialTab: 1)),
-                  ),
-                ),
-                AppStaggeredEntrance(
-                  index: 1,
-                  child: HigGroupedSection(
-                    dividerIndent: 16,
-                    children: _recentHistory
-                        .map((item) => AppGlassListTile(
-                              title: Text(
-                                item['title'] ?? '',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(fontSize: HIG.subhead),
-                              ),
-                              trailing: Text(
-                                item['time'] ?? '',
-                                style: TextStyle(
-                                  fontSize: HIG.caption1,
-                                  color: cs.onSurfaceVariant,
-                                ),
-                              ),
-                              onTap: () => Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (_) => DetailPage(
-                                    link: item['link'] ?? '',
-                                    title: item['title'] ?? '',
-                                  ),
-                                ),
-                              ),
-                            ))
-                        .toList(),
-                  ),
-                ),
+                ...settingsColumn,
               ],
-
-              // ── 3. 内容与数据管理（Inset Grouped）──
-              const SizedBox(height: 22),
-              const HigSectionHeader(title: '内容与数据'),
-              AppStaggeredEntrance(
-                index: 2,
-                child: HigGroupedSection(
-                  children: [
-                    _buildMenuItem(Icons.edit_note, '草稿箱', () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(builder: (_) => const DraftListPage()),
-                      );
-                    }),
-                    _buildMenuItem(Icons.bookmarks_outlined, '自由收藏', () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                            builder: (_) => const FavoriteListPage()),
-                      );
-                    }),
-                    _buildMenuItem(Icons.backup_outlined, '备份与恢复', () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(builder: (_) => const BackupPage()),
-                      );
-                    }),
-                    _buildMenuItem(Icons.download_outlined, '文档缓存 / 本地数据', () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(builder: (_) => const DownloadPage()),
-                      );
-                    }),
-                  ],
-                ),
-              ),
-
-              // ── 4. 个性化与智能助手（Inset Grouped）──
-              const SizedBox(height: 22),
-              const HigSectionHeader(title: '外观与助手'),
-              AppStaggeredEntrance(
-                index: 3,
-                child: HigGroupedSection(
-                  children: [
-                    _buildMenuItem(
-                      Icons.auto_awesome,
-                      'AI 设置',
-                      () {
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                              builder: (_) => const AiSettingsPage()),
-                        );
-                      },
-                    ),
-                    _buildMenuItem(
-                      _themeIcon(),
-                      '外观模式',
-                      _showAppearanceDialog,
-                      trailingValue: AppTheme.appearanceLabel,
-                    ),
-                    _buildMenuItem(
-                      AppTheme.isLiquidGlass
-                          ? Icons.lens_blur
-                          : Icons.palette_outlined,
-                      '主题样式',
-                      _showThemeStyleDialog,
-                      trailingValue: AppTheme.styleLabel,
-                    ),
-                    _buildMenuItem(Icons.info_outline, '关于', () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(builder: (_) => const AboutPage()),
-                      );
-                    }),
-                  ],
-                ),
-              ),
-
               const SizedBox(height: 28),
               Center(
                 child: Text(

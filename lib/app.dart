@@ -304,9 +304,8 @@ class _AdaptiveHomeShell extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final body = AppAnimatedTabSwitcher(index: currentIndex, children: pages);
-    final isRegular = context.isRegularWidth;
 
-    if (isRegular) {
+    if (context.useSidebarNavigation) {
       return _buildSidebarShell(context, body);
     }
 
@@ -361,12 +360,60 @@ class _AdaptiveHomeShell extends StatelessWidget {
     );
   }
 
-  /// 宽屏侧边栏布局（Apple HIG Regular Width Sidebar）。
+  /// 宽屏与手机横屏侧边栏布局（Apple HIG Sidebar）：
+  /// - 手机横屏 / 中等宽屏：紧凑 NavigationRail（短高屏居中排布，避免底栏占用纵向空间）
+  /// - 大屏平板 / 桌面（>= 1024pt）：展开式 Sidebar（图标 + 文字并排 + 顶部品牌标头）
   Widget _buildSidebarShell(BuildContext context, Widget body) {
+    final extended = context.useExtendedSidebar;
+    final compactH = context.isCompactHeight;
+    final cs = Theme.of(context).colorScheme;
+
+    final Widget? leadingHeader = extended
+        ? Padding(
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 16),
+            child: Row(
+              children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(10),
+                  child: Image.asset(
+                    'assets/icons/scp.png',
+                    width: 30,
+                    height: 30,
+                    errorBuilder: (_, __, ___) => Icon(
+                      Icons.shield_outlined,
+                      size: 26,
+                      color: cs.primary,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Text(
+                  'SCP 基金会',
+                  style: TextStyle(
+                    fontSize: HIG.headline,
+                    fontWeight: FontWeight.w700,
+                    color: cs.onSurface,
+                    letterSpacing: -0.2,
+                  ),
+                ),
+              ],
+            ),
+          )
+        : null;
+
     final rail = NavigationRail(
+      extended: extended,
+      minWidth: compactH ? 64 : 76,
+      minExtendedWidth: 204,
+      groupAlignment: compactH ? 0.0 : -0.85,
+      leading: leadingHeader,
       selectedIndex: currentIndex,
       onDestinationSelected: onTabChange,
-      labelType: NavigationRailLabelType.all,
+      labelType: extended
+          ? NavigationRailLabelType.none
+          : (compactH
+              ? NavigationRailLabelType.selected
+              : NavigationRailLabelType.all),
       backgroundColor: glass ? Colors.transparent : null,
       destinations: const [
         NavigationRailDestination(
@@ -391,11 +438,16 @@ class _AdaptiveHomeShell extends StatelessWidget {
         ? SafeArea(
             right: false,
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(12, 12, 4, 12),
+              padding: EdgeInsets.fromLTRB(
+                compactH ? 8 : 12,
+                compactH ? 8 : 12,
+                4,
+                compactH ? 8 : 12,
+              ),
               child: GlassSurface(
                 style: GlassSurfaceStyle.hybrid,
-                radius: 24,
-                padding: const EdgeInsets.symmetric(vertical: 8),
+                radius: compactH ? 20 : 24,
+                padding: EdgeInsets.symmetric(vertical: compactH ? 4 : 8),
                 child: rail,
               ),
             ),

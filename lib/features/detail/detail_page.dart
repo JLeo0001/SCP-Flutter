@@ -22,6 +22,7 @@ import '../user/favorite_list_page.dart';
 import 'reading_settings.dart';
 import 'selection_menu.dart';
 import 'toc_sheet.dart';
+import '../../core/theme/hig_layout.dart';
 import '../../core/theme/liquid_glass.dart';
 
 /// 详情页 — WebView 渲染 + 完整阅读功能
@@ -58,7 +59,8 @@ class _DetailPageState extends State<DetailPage> with WidgetsBindingObserver, Ro
   double? _pendingScrollY; // 页面加载完成后要恢复的滚动位置
   int _readingPct = -1; // 阅读进度百分比（Reader 通道上报，-1=未上报/页面不可滚动）
   List<TocItem> _toc = []; // 文档目录（h1-h3），由页面 JS 上报
-  final ValueNotifier<int> _tocActive = ValueNotifier<int>(-1); // 当前章节索引
+  final ValueNotifier<int> _tocActive = ValueNotifier<int>(-1);
+  bool _tocSidebarOpen = false; // 当前章节索引
   static const MethodChannel _selectionGate =
       MethodChannel('scp_app/selection_gate'); // 原生层吞掉系统选择菜单
   SelectionReport? get _sel => _selection.value; // 当前 WebView 选区(null=无菜单)
@@ -756,6 +758,9 @@ $customFontFaces
   }
   #_lightbox img { max-width: 96vw; max-height: 84vh; box-shadow: none; margin: 0; border-radius: 0; }
   #_lightbox .cap { color: #ddd; font-size: 13px; margin-top: 12px; padding: 0 16px; text-align: center; max-width: 92vw; }
+  @media (min-width: 820px) {
+    body { padding-left: 32px; padding-right: 32px; }
+  }
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { transition-duration: 0.01ms !important; }
   }
@@ -1241,11 +1246,18 @@ $content
 
   Future<void> _showToc() async {
     if (_toc.length < 2) return;
+    if (context.supportsSplitToc) {
+      setState(() => _tocSidebarOpen = !_tocSidebarOpen);
+      return;
+    }
+    final h = MediaQuery.sizeOf(context).height;
     await showAppGlassBottomSheet(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.78),
+      constraints: BoxConstraints(
+        maxHeight: h * (context.isCompactHeight ? 0.90 : 0.78),
+      ),
       builder: (_) => ReadingTocSheet(
         docTitle: widget.title,
         items: _toc,
@@ -1705,7 +1717,8 @@ $content
                   ],
                 ))
               : _webController != null
-                  ? Stack(children: [
+                  ? Row(children: [
+                      Expanded(child: Stack(children: [
                       WebViewWidget(controller: _webController!),
                       ValueListenableBuilder<SelectionReport?>(
                         valueListenable: _selection,
@@ -1759,6 +1772,29 @@ $content
                           right: 56,
                           child: _buildTocBtn(),
                         ),
+                    ])),
+                      if (context.supportsSplitToc && _tocSidebarOpen && _toc.length >= 2) ...[
+                        VerticalDivider(width: 0.5, thickness: 0.5, color: pal.borderColor),
+                        SizedBox(
+                          width: 312,
+                          child: ColoredBox(
+                            color: context.liquidGlass.enabled
+                                ? Colors.transparent
+                                : pal.bgColor,
+                            child: ReadingTocSheet(
+                              docTitle: widget.title,
+                              items: _toc,
+                              activeIndex: _tocActive,
+                              readingPct: _readingPct,
+                              embedded: true,
+                              onClose: () => setState(() => _tocSidebarOpen = false),
+                              onSelect: (it) => _tocGo(it.id),
+                              onJumpTop: _jumpToTop,
+                              onJumpBottom: _jumpToBottom,
+                            ),
+                          ),
+                        ),
+                      ],
                     ])
                   : const Center(child: Text('加载中...')),
       bottomNavigationBar: fullScreen ? null : _buildBottomBar(context),
@@ -1774,10 +1810,17 @@ $content
         border: Border(top: BorderSide(color: pal.borderColor)),
       ),
       child: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceAround,
+        child: Center(
+          heightFactor: 1.0,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 680),
+            child: Padding(
+              padding: EdgeInsets.symmetric(
+                horizontal: 8,
+                vertical: context.isCompactHeight ? 0 : 2,
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceAround,
             children: [
               _btn(Icons.favorite_outlined, _isLiked ? Colors.red : null, '收藏', _toggleLike),
               _btn(Icons.bookmark_border, null, '待读', _toggleLater),
@@ -1797,7 +1840,9 @@ $content
                 _btn(Icons.pause, Colors.orange, '暂停', () { _stopAutoScroll(); setState(() {}); }),
               if (!_autoScrolling && PreferenceService.getAutoScroll())
                 _btn(Icons.play_arrow, Colors.green, '自动滚动', () { _startAutoScroll(PreferenceService.getAutoScrollSpeed()); setState(() {}); }),
-            ],
+                ],
+              ),
+            ),
           ),
         ),
       ),

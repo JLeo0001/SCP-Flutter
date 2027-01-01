@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
 import '../detail/detail_page.dart';
+import '../../core/theme/hig_layout.dart';
 import '../../core/theme/liquid_glass.dart';
 
-/// 图书馆 — 分类子菜单页
+/// 图书馆 — 分类子菜单页（宽屏/横屏双列自适应网格）
 /// 所有分类条目均为 Wikidot 在线列表页
 class LibraryPage extends StatelessWidget {
   const LibraryPage({super.key});
@@ -12,13 +13,13 @@ class LibraryPage extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     return Scaffold(
       appBar: AppGlassAppBar(title: const Text('图书馆')),
-      body: ListView.builder(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+      body: HigAdaptiveCardList(
         itemCount: _data.length,
+        mainAxisExtent: 74,
         itemBuilder: (_, i) {
           final s = _data[i];
           return GlassCard(
-            margin: const EdgeInsets.symmetric(vertical: 4),
+            margin: EdgeInsets.zero,
             child: AppGlassListTile(
               leading: CircleAvatar(
                 backgroundColor: cs.primaryContainer,
