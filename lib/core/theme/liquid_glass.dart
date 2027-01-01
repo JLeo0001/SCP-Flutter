@@ -136,6 +136,14 @@ extension LiquidGlassContext on BuildContext {
     return theme.extension<LiquidGlassTheme>() ??
         LiquidGlassTheme.fallback(theme.brightness);
   }
+
+  /// 液态玻璃全悬浮模式下，滚动视图顶部起始内边距（自动避让悬浮顶栏与状态栏）。
+  double get glassFloatingTopInset =>
+      liquidGlass.enabled ? MediaQuery.paddingOf(this).top : 0.0;
+
+  /// 液态玻璃全悬浮模式下，主 Tab 页面滚动视图底部留白（避让悬浮底栏胶囊）。
+  double get glassFloatingBottomInset =>
+      liquidGlass.enabled ? MediaQuery.paddingOf(this).bottom + 92.0 : 0.0;
 }
 
 // ─────────────────────────── ThemeData ───────────────────────────
@@ -174,12 +182,9 @@ ThemeData buildLiquidGlassTheme(ColorScheme cs, Brightness brightness) {
       centerTitle: true,
       elevation: 0,
       scrolledUnderElevation: 0,
-      backgroundColor: dark
-          ? t.frostCenter.withValues(alpha: 0.62)
-          : Colors.white.withValues(alpha: 0.55),
+      backgroundColor: Colors.transparent,
       surfaceTintColor: Colors.transparent,
       foregroundColor: t.text,
-      shape: Border(bottom: BorderSide(color: rim)),
     ),
     drawerTheme: DrawerThemeData(
       backgroundColor: frostPanel,
@@ -1332,6 +1337,8 @@ class AppGlassAppBar extends StatelessWidget implements PreferredSizeWidget {
       bottom: bottom,
       centerTitle: centerTitle ?? true,
       toolbarHeight: toolbarHeight ?? kToolbarHeight,
+      backgroundColor: Colors.transparent,
+      surfaceStyle: lg.GlassAppBarSurfaceStyle.transparent,
     );
   }
 }

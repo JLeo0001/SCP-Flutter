@@ -15,7 +15,9 @@ class HomePage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final glass = context.liquidGlass.enabled;
     return Scaffold(
+      extendBodyBehindAppBar: glass,
       appBar: AppGlassAppBar(
         title: AppPressable(
           pressedScale: 0.98,

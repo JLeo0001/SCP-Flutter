@@ -312,7 +312,9 @@ class _AdaptiveHomeShell extends StatelessWidget {
     if (glass) {
       return lg.GlassScaffold(
         backgroundColor: Colors.transparent,
-        extendBody: false,
+        extendBody: true,
+        edgeFade: true,
+        edgeStyle: lg.GlassScrollEdgeStyle.soft,
         body: body,
         bottomBar: lg.GlassTabBar.bottom(
           selectedIndex: currentIndex,

@@ -472,11 +472,17 @@ class _UserPageState extends State<UserPage>
       ),
     ];
 
+    final glass = context.liquidGlass.enabled;
+    final bottomPad = context.useSidebarNavigation ? 0.0 : context.glassFloatingBottomInset;
     return Scaffold(
+      extendBodyBehindAppBar: glass,
       appBar: AppGlassAppBar(title: const Text('我的')),
-      body: SingleChildScrollView(
-        physics: const BouncingScrollPhysics(),
-        padding: EdgeInsets.fromLTRB(marginH, 16, marginH, 36),
+      body: Builder(
+        builder: (bodyCtx) {
+          final topPad = bodyCtx.glassFloatingTopInset;
+          return SingleChildScrollView(
+            physics: const BouncingScrollPhysics(),
+            padding: EdgeInsets.fromLTRB(marginH, 16 + topPad, marginH, 36 + bottomPad),
         child: HigContentContainer(
           maxWidth: twoCol ? 1120 : 820,
           padding: EdgeInsets.zero,
@@ -523,6 +529,8 @@ class _UserPageState extends State<UserPage>
             ],
           ),
         ),
+      );
+        },
       ),
     );
   }

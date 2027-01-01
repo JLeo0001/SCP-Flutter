@@ -419,12 +419,17 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
     );
 
     return Scaffold(
+      extendBodyBehindAppBar: glass,
       backgroundColor:
           glass ? Colors.transparent : HIG.groupedBg(theme.brightness),
       appBar: const AppGlassAppBar(title: Text('AI 助手设置')),
-      body: SingleChildScrollView(
-        physics: const BouncingScrollPhysics(),
-        padding: const EdgeInsets.only(top: 12, bottom: 36),
+      body: Builder(
+        builder: (bodyCtx) => SingleChildScrollView(
+          physics: const BouncingScrollPhysics(),
+          padding: EdgeInsets.only(
+            top: 12 + bodyCtx.glassFloatingTopInset,
+            bottom: 36 + MediaQuery.paddingOf(bodyCtx).bottom,
+          ),
         child: HigContentContainer(
           maxWidth: twoCol ? context.higWideMaxWidth : context.higReadableMaxWidth,
           child: twoCol
@@ -444,6 +449,7 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
                     rightColumn,
                   ],
                 ),
+          ),
         ),
       ),
     );

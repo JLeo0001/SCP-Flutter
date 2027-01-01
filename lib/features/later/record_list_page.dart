@@ -157,11 +157,15 @@ class _RecordListPageState extends State<RecordListPage> {
       ),
     ) : const SizedBox.shrink();
 
+    final topPad = context.glassFloatingTopInset;
+    final bottomPad = context.useSidebarNavigation ? 0.0 : context.glassFloatingBottomInset;
     return Column(
       children: [
+        if (_selectMode && topPad > 0) SizedBox(height: topPad),
         batchBar,
         Expanded(
           child: RefreshIndicator(
+            edgeOffset: _selectMode ? 0.0 : topPad,
             onRefresh: _loadRecords,
             child: HigContentContainer(
               maxWidth: 920,
@@ -169,6 +173,10 @@ class _RecordListPageState extends State<RecordListPage> {
                 horizontal: context.isRegularWidth ? 16 : 0,
               ),
               child: ListView.builder(
+              padding: EdgeInsets.only(
+                top: _selectMode ? 0.0 : topPad,
+                bottom: 16 + bottomPad,
+              ),
               itemCount: _records.length,
               itemBuilder: (context, i) {
                 final record = _records[i];

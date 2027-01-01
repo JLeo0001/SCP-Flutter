@@ -66,8 +66,11 @@ class _HomePageContentState extends State<HomePageContent> {
     final twoCol = context.isTwoColumnLayout;
     final compactH = context.isCompactHeight;
     final maxW = context.higWideMaxWidth;
+    final topPad = context.glassFloatingTopInset;
+    final bottomPad = context.useSidebarNavigation ? 0.0 : context.glassFloatingBottomInset;
 
     return RefreshIndicator(
+      edgeOffset: topPad,
       onRefresh: () => _loadFeedIndex(forceRefresh: true),
       child: Center(
         child: ConstrainedBox(
@@ -80,7 +83,7 @@ class _HomePageContentState extends State<HomePageContent> {
             slivers: [
               // ── 1. 快速入口（宽屏/横屏单行 6 列，竖屏 3×2）──
               SliverPadding(
-                padding: EdgeInsets.fromLTRB(marginH, compactH ? 10 : 16, marginH, 0),
+                padding: EdgeInsets.fromLTRB(marginH, (compactH ? 10 : 16) + topPad, marginH, 0),
                 sliver: const SliverToBoxAdapter(
                   child: HigSectionHeader(title: '快速入口'),
                 ),
@@ -138,7 +141,7 @@ class _HomePageContentState extends State<HomePageContent> {
               // ── 3 & 4. 最新原创 / 最新翻译：横屏与大屏双栏并排，竖屏单栏堆叠 ──
               if (twoCol)
                 SliverPadding(
-                  padding: EdgeInsets.fromLTRB(marginH, compactH ? 18 : 24, marginH, 32),
+                  padding: EdgeInsets.fromLTRB(marginH, compactH ? 18 : 24, marginH, 32 + bottomPad),
                   sliver: SliverToBoxAdapter(
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -214,7 +217,7 @@ class _HomePageContentState extends State<HomePageContent> {
                   ),
                 ),
                 SliverPadding(
-                  padding: EdgeInsets.fromLTRB(marginH, 0, marginH, 32),
+                  padding: EdgeInsets.fromLTRB(marginH, 0, marginH, 32 + bottomPad),
                   sliver: SliverToBoxAdapter(
                     child: _buildFeedGroup(_latestTranslate, cs),
                   ),

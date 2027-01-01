@@ -74,11 +74,19 @@ class _SettingsPageState extends State<SettingsPage> {
   @override
   Widget build(BuildContext context) {
     final marginH = context.higHorizontalMargin;
+    final glass = context.liquidGlass.enabled;
     return Scaffold(
+      extendBodyBehindAppBar: glass,
       appBar: AppGlassAppBar(title: const Text('阅读设置')),
-      body: SingleChildScrollView(
-        physics: const BouncingScrollPhysics(),
-        padding: EdgeInsets.fromLTRB(marginH, 16, marginH, 32),
+      body: Builder(
+        builder: (bodyCtx) => SingleChildScrollView(
+          physics: const BouncingScrollPhysics(),
+          padding: EdgeInsets.fromLTRB(
+            marginH,
+            16 + bodyCtx.glassFloatingTopInset,
+            marginH,
+            32 + MediaQuery.paddingOf(bodyCtx).bottom,
+          ),
         child: HigContentContainer(
           padding: EdgeInsets.zero,
           child: Column(
@@ -119,6 +127,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 ],
               ),
             ],
+          ),
           ),
         ),
       ),

@@ -22,6 +22,7 @@ import '../user/favorite_list_page.dart';
 import 'reading_settings.dart';
 import 'selection_menu.dart';
 import 'toc_sheet.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart' as lg;
 import '../../core/theme/hig_layout.dart';
 import '../../core/theme/liquid_glass.dart';
 
@@ -380,7 +381,7 @@ $customFontFaces
     color: $textColor; background: $bgColor;
     max-width: 740px;
     margin: 0 auto;
-    padding: 18px ${PreferenceService.getPagePadding() == 0 ? '12px' : PreferenceService.getPagePadding() == 2 ? '26px' : '20px'} 64px;
+    padding: ${mounted && context.liquidGlass.enabled && !PreferenceService.getFullScreen() ? (MediaQuery.paddingOf(context).top + kToolbarHeight + 16).round() : 18}px ${PreferenceService.getPagePadding() == 0 ? '12px' : PreferenceService.getPagePadding() == 2 ? '26px' : '20px'} ${mounted && context.liquidGlass.enabled && !PreferenceService.getFullScreen() ? (MediaQuery.paddingOf(context).bottom + 96).round() : 64}px;
     word-wrap: break-word; overflow-wrap: break-word;
     text-align: ${PreferenceService.getTextAlign() == 0 ? 'left' : 'justify'};
     -webkit-font-smoothing: antialiased;
@@ -1785,11 +1786,15 @@ $content
     final pal = _ReadingPalette.of(readingTheme, Theme.of(context).brightness);
     final useGlassChrome = glass && readingTheme == 0;
     return Scaffold(
+      extendBodyBehindAppBar: glass && !fullScreen,
+      extendBody: glass && !fullScreen,
       backgroundColor: useGlassChrome ? Colors.transparent : pal.bgColor,
       appBar: fullScreen ? null : AppGlassAppBar(
-        backgroundColor: useGlassChrome ? Colors.transparent : pal.bgColor,
+        backgroundColor: (glass || useGlassChrome) ? Colors.transparent : pal.bgColor,
         foregroundColor: pal.fgColor,
-        title: Text(widget.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+        title: glass
+            ? _buildFloatingGlassTitle(context, pal)
+            : Text(widget.title, maxLines: 1, overflow: TextOverflow.ellipsis),
         actions: [
           if (_toc.length >= 2)
             AppGlassIconButton(icon: const Icon(Icons.list_alt, size: 20), tooltip: '目录', onPressed: _showToc),
@@ -1879,7 +1884,10 @@ $content
                       ),
                       if (_readingPct > 0)
                         Positioned(
-                          bottom: MediaQuery.of(context).padding.bottom + 14,
+                          bottom: MediaQuery.of(context).padding.bottom +
+                              (glass && !fullScreen
+                                  ? (context.isCompactHeight ? 68 : 78)
+                                  : 14),
                           right: 16,
                           child: IgnorePointer(
                             child: Container(
@@ -1942,9 +1950,236 @@ $content
     );
   }
 
+  /// 液态玻璃模式下的悬浮标题胶囊：确保正文滚过顶栏时标题依然清晰可读
+  Widget _buildFloatingGlassTitle(BuildContext context, _ReadingPalette pal) {
+    final isDark = pal.isDarkTheme;
+    final settings = isDark
+        ? const lg.LiquidGlassSettings(
+            glassColor: Color(0x521A1C24),
+            blur: 14.0,
+            frost: 5.0,
+            frostOpacity: 0.38,
+            saturation: 1.45,
+            thickness: 22.0,
+            rimLight: 0.80,
+            rimShade: 0.22,
+            shadowElevation: 0.0,
+          )
+        : const lg.LiquidGlassSettings(
+            glassColor: Color(0x58F6F8FC),
+            blur: 14.0,
+            frost: 4.5,
+            frostOpacity: 0.34,
+            saturation: 1.70,
+            thickness: 22.0,
+            rimLight: 1.0,
+            rimShade: 0.26,
+            shadowElevation: 0.0,
+          );
+    return RepaintBoundary(
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(20),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: isDark ? 0.34 : 0.08),
+              blurRadius: 14,
+              offset: const Offset(0, 4),
+            ),
+          ],
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(20),
+          child: lg.GlassContainer(
+            useOwnLayer: true,
+            settings: settings,
+            shape: const lg.LiquidRoundedSuperellipse(borderRadius: 20),
+            quality: lg.GlassQuality.minimal,
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(
+                  color: Colors.white.withValues(alpha: isDark ? 0.22 : 0.78),
+                  width: 0.8,
+                ),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                child: Text(
+                  widget.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                    color: pal.fgColor,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildBottomBar(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final glass = context.liquidGlass.enabled;
     final pal = _ReadingPalette.of(PreferenceService.getReadingTheme(), Theme.of(context).brightness);
+    if (glass) {
+      final compactH = context.isCompactHeight;
+      final pillDark = pal.isDarkTheme;
+      final pillSettings = pillDark
+          ? const lg.LiquidGlassSettings(
+              glassColor: Color(0x5E1A1C24),
+              blur: 16.0,
+              frost: 6.0,
+              frostOpacity: 0.42,
+              saturation: 1.50,
+              thickness: 26.0,
+              rimLight: 0.85,
+              rimShade: 0.24,
+              shadowElevation: 0.0,
+            )
+          : const lg.LiquidGlassSettings(
+              glassColor: Color(0x5CF6F8FC),
+              blur: 16.0,
+              frost: 5.5,
+              frostOpacity: 0.38,
+              saturation: 1.80,
+              thickness: 26.0,
+              rimLight: 1.0,
+              rimShade: 0.28,
+              shadowElevation: 0.0,
+            );
+      final accent = context.liquidGlass.tokens.accent;
+      return SafeArea(
+        top: false,
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(16, 0, 16, compactH ? 6 : 12),
+          child: Center(
+            heightFactor: 1.0,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 520),
+              child: RepaintBoundary(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(30),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: pillDark ? 0.44 : 0.14),
+                        blurRadius: 24,
+                        spreadRadius: -2,
+                        offset: const Offset(0, 10),
+                      ),
+                    ],
+                  ),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(30),
+                    child: lg.GlassContainer(
+                      useOwnLayer: true,
+                      settings: pillSettings,
+                      shape: const lg.LiquidRoundedSuperellipse(borderRadius: 30),
+                      quality: lg.GlassQuality.minimal,
+                      padding: EdgeInsets.zero,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(30),
+                          gradient: LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: [
+                              Colors.white.withValues(alpha: pillDark ? 0.14 : 0.44),
+                              Colors.white.withValues(alpha: pillDark ? 0.03 : 0.10),
+                              Colors.white.withValues(alpha: pillDark ? 0.08 : 0.24),
+                            ],
+                          ),
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: pillDark ? 0.24 : 0.85),
+                            width: 1.0,
+                          ),
+                        ),
+                        child: Padding(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: compactH ? 3 : 5,
+                          ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceAround,
+                            children: [
+                              _floatingPillBtn(
+                                _isLiked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+                                _isLiked ? Colors.redAccent : pal.fgColor,
+                                '收藏',
+                                _toggleLike,
+                              ),
+                              _floatingPillBtn(
+                                _isInLater ? Icons.bookmark_rounded : Icons.bookmark_border_rounded,
+                                _isInLater ? accent : pal.fgColor,
+                                '待读',
+                                _toggleLater,
+                              ),
+                              InkWell(
+                                borderRadius: BorderRadius.circular(20),
+                                onTap: _markRead,
+                                child: Container(
+                                  height: 36,
+                                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                                  decoration: BoxDecoration(
+                                    color: (_isRead ? accent : pal.fgColor)
+                                        .withValues(alpha: _isRead ? 0.16 : (pillDark ? 0.10 : 0.06)),
+                                    borderRadius: BorderRadius.circular(20),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        _isRead ? Icons.undo_rounded : Icons.check_circle_outline_rounded,
+                                        size: 17,
+                                        color: _isRead ? accent : pal.fgColor,
+                                      ),
+                                      const SizedBox(width: 5),
+                                      Text(
+                                        _isRead ? '取消已读' : '已读',
+                                        maxLines: 1,
+                                        softWrap: false,
+                                        style: TextStyle(
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w600,
+                                          color: _isRead ? accent : pal.fgColor,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                              _floatingPillBtn(Icons.vertical_align_top_rounded, pal.fgColor, '顶部', _jumpToTop),
+                              _floatingPillBtn(Icons.tune_rounded, pal.fgColor, '设置', _showSettings),
+                              if (_autoScrolling)
+                                _floatingPillBtn(Icons.pause_rounded, Colors.orange, '暂停', () {
+                                  _stopAutoScroll();
+                                  setState(() {});
+                                }),
+                              if (!_autoScrolling && PreferenceService.getAutoScroll())
+                                _floatingPillBtn(Icons.play_arrow_rounded, Colors.green, '自动滚动', () {
+                                  _startAutoScroll(PreferenceService.getAutoScrollSpeed());
+                                  setState(() {});
+                                }),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
     return Container(
       decoration: BoxDecoration(
         color: pal.bgColor,
@@ -1985,6 +2220,24 @@ $content
               ),
             ),
           ),
+        ),
+      ),
+    );
+  }
+
+  Widget _floatingPillBtn(IconData icon, Color color, String tooltip, VoidCallback onTap) {
+    return Tooltip(
+      message: tooltip,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(22),
+        onTap: () {
+          HapticFeedback.selectionClick();
+          onTap();
+        },
+        child: SizedBox(
+          width: 40,
+          height: 40,
+          child: Icon(icon, size: 20, color: color),
         ),
       ),
     );

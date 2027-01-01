@@ -32,7 +32,9 @@ class _LaterPageState extends State<LaterPage>
 
   @override
   Widget build(BuildContext context) {
+    final glass = context.liquidGlass.enabled;
     return Scaffold(
+      extendBodyBehindAppBar: glass,
       appBar: AppGlassAppBar(
         title: const Text('待读'),
         bottom: AppGlassTabBar(

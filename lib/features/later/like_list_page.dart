@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../core/services/database_helper.dart';
 import '../../core/models/scp_like_model.dart';
 import '../detail/detail_page.dart';
+import '../../core/theme/hig_layout.dart';
 import '../../core/theme/liquid_glass.dart';
 
 /// 收藏列表页 — 支持长按多选批量取消收藏
@@ -118,13 +119,21 @@ class _LikeListPageState extends State<LikeListPage> {
       ),
     ) : const SizedBox.shrink();
 
+    final topPad = context.glassFloatingTopInset;
+    final bottomPad = context.useSidebarNavigation ? 0.0 : context.glassFloatingBottomInset;
     return Column(
       children: [
+        if (_selectMode && topPad > 0) SizedBox(height: topPad),
         batchBar,
         Expanded(
           child: RefreshIndicator(
+            edgeOffset: _selectMode ? 0.0 : topPad,
             onRefresh: _loadLikes,
             child: ListView.builder(
+              padding: EdgeInsets.only(
+                top: _selectMode ? 0.0 : topPad,
+                bottom: 16 + bottomPad,
+              ),
               itemCount: _likes.length,
               itemBuilder: (context, i) {
                 final like = _likes[i];

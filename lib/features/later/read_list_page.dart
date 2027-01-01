@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../core/services/database_helper.dart';
 import '../../core/models/scp_like_model.dart';
 import '../detail/detail_page.dart';
+import '../../core/theme/hig_layout.dart';
 import '../../core/theme/liquid_glass.dart';
 
 /// 已读列表页 — 支持长按多选批量取消已读
@@ -66,13 +67,21 @@ class _ReadListPageState extends State<ReadListPage> {
       ),
     ) : const SizedBox.shrink();
 
+    final topPad = context.glassFloatingTopInset;
+    final bottomPad = context.useSidebarNavigation ? 0.0 : context.glassFloatingBottomInset;
     return Column(
       children: [
+        if (_selectMode && topPad > 0) SizedBox(height: topPad),
         batchBar,
         Expanded(
           child: RefreshIndicator(
+            edgeOffset: _selectMode ? 0.0 : topPad,
             onRefresh: _load,
             child: ListView.builder(
+              padding: EdgeInsets.only(
+                top: _selectMode ? 0.0 : topPad,
+                bottom: 16 + bottomPad,
+              ),
               itemCount: _items.length,
               itemBuilder: (context, i) {
                 final item = _items[i];
