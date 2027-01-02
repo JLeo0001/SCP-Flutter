@@ -1,17 +1,18 @@
 import 'package:flutter/material.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart' as lg;
 import 'package:url_launcher/url_launcher.dart';
+import 'package:webview_flutter/webview_flutter.dart';
 
 import '../../core/services/preference_service.dart';
 import '../../core/services/wikidot_client.dart';
 import '../../core/theme/app_theme.dart';
-import 'package:liquid_glass_widgets/liquid_glass_widgets.dart' as lg;
 import '../user/wikidot_login_page.dart';
 
 /// 双主题讨论区与作者自述抽屉（支持默认 Material/HIG & 液态玻璃主题）
 ///
-/// SCP 中文分部讨论区需要登录 Wikidot 账号后方可查看：
-/// - 未登录或登录态过期时展示清晰的登录引导并支持一键跳转登录页，登录完成后自动刷新。
-/// - 登录后支持「全部 / 仅看作者」切换，自动高亮作者自述与回复楼层。
+/// 讨论区仅通过官方主站（scp-wiki-cn.wikidot.com）加载：
+/// - 原生模式：携带 Android CookieManager 完整登录态调用主站页面与 ForumViewThreadPostsModule（支持分页与「仅看作者」）。
+/// - 主站视图模式：一键切换为内嵌主站 WebView 直接浏览（复用已登录会话，兜底任意网络/样式差异）。
 class DiscussionSheet extends StatefulWidget {
   final String pagePath;
   final String articleTitle;
@@ -51,26 +52,62 @@ class DiscussionSheet extends StatefulWidget {
 class _DiscussionSheetState extends State<DiscussionSheet> {
   bool _loading = true;
   bool _authorOnly = false;
+  bool _webViewMode = false;
+  int _page = 1;
   DiscussionFetchResult? _result;
+  WebViewController? _webCtrl;
+  bool _webLoading = true;
 
   @override
   void initState() {
     super.initState();
-    _load();
+    _load(page: 1);
   }
 
-  Future<void> _load() async {
-    setState(() => _loading = true);
+  Future<void> _load({int? page}) async {
+    final targetPage = page ?? _page;
+    setState(() {
+      _loading = true;
+      _page = targetPage;
+    });
     final res = await WikidotClient.instance.fetchDiscussionComments(
       widget.pagePath,
-      knownThreadUrl: widget.knownThreadUrl,
+      knownThreadUrl: _result?.threadUrl ?? widget.knownThreadUrl,
+      page: targetPage,
     );
     if (mounted) {
       setState(() {
         _result = res;
+        _page = res.currentPage;
         _loading = false;
       });
     }
+  }
+
+  void _openWebViewMode() {
+    final cleanPath =
+        widget.pagePath.startsWith('/') ? widget.pagePath : '/${widget.pagePath}';
+    final targetUrl = _result?.threadUrl ??
+        widget.knownThreadUrl ??
+        'https://scp-wiki-cn.wikidot.com$cleanPath';
+    final ctrl = WebViewController()
+      ..setJavaScriptMode(JavaScriptMode.unrestricted)
+      ..setNavigationDelegate(
+        NavigationDelegate(
+          onPageStarted: (_) {
+            if (mounted) setState(() => _webLoading = true);
+          },
+          onPageFinished: (_) {
+            if (mounted) setState(() => _webLoading = false);
+          },
+        ),
+      )
+      ..loadRequest(Uri.parse(targetUrl));
+    setState(() {
+      _webCtrl = ctrl;
+      _webLoading = true;
+      _webViewMode = true;
+    });
   }
 
   Future<void> _openLogin() async {
@@ -79,7 +116,7 @@ class _DiscussionSheetState extends State<DiscussionSheet> {
       MaterialPageRoute(builder: (_) => const WikidotLoginPage()),
     );
     if (ok == true && mounted) {
-      await _load();
+      await _load(page: 1);
     }
   }
 
@@ -88,7 +125,7 @@ class _DiscussionSheetState extends State<DiscussionSheet> {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final glass = AppTheme.isLiquidGlass;
-    final maxHeight = MediaQuery.of(context).size.height * 0.82;
+    final maxHeight = MediaQuery.of(context).size.height * 0.84;
 
     final inner = SizedBox(
       height: maxHeight,
@@ -104,7 +141,7 @@ class _DiscussionSheetState extends State<DiscussionSheet> {
             ),
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 10, 8),
+            padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
             child: Row(
               children: [
                 Icon(Icons.forum_outlined,
@@ -133,9 +170,25 @@ class _DiscussionSheetState extends State<DiscussionSheet> {
                     ],
                   ),
                 ),
+                IconButton(
+                  tooltip: _webViewMode ? '切回原生卡片视图' : '主站内嵌视图',
+                  icon: Icon(
+                    _webViewMode
+                        ? Icons.view_agenda_outlined
+                        : Icons.web_outlined,
+                    size: 19,
+                  ),
+                  onPressed: () {
+                    if (_webViewMode) {
+                      setState(() => _webViewMode = false);
+                    } else {
+                      _openWebViewMode();
+                    }
+                  },
+                ),
                 if (_result?.threadUrl != null)
                   IconButton(
-                    tooltip: '在浏览器打开讨论帖',
+                    tooltip: '在外部浏览器打开',
                     icon: const Icon(Icons.open_in_new_rounded, size: 19),
                     onPressed: () {
                       final uri = Uri.tryParse(_result!.threadUrl!);
@@ -147,19 +200,22 @@ class _DiscussionSheetState extends State<DiscussionSheet> {
                 IconButton(
                   tooltip: '刷新',
                   icon: const Icon(Icons.refresh_rounded, size: 20),
-                  onPressed: _loading ? null : _load,
+                  onPressed: _webViewMode
+                      ? () => _webCtrl?.reload()
+                      : (_loading ? null : () => _load()),
                 ),
               ],
             ),
           ),
-          if (_result?.status == DiscussionFetchStatus.ok &&
+          if (!_webViewMode &&
+              _result?.status == DiscussionFetchStatus.ok &&
               _result!.comments.isNotEmpty)
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
               child: Row(
                 children: [
                   _FilterChip(
-                    label: '全部 (${_result!.comments.length})',
+                    label: '本页 (${_result!.comments.length})',
                     selected: !_authorOnly,
                     onTap: () => setState(() => _authorOnly = false),
                   ),
@@ -186,7 +242,15 @@ class _DiscussionSheetState extends State<DiscussionSheet> {
             height: 1,
             color: theme.dividerColor.withValues(alpha: 0.4),
           ),
-          Expanded(child: _buildBody(context, isDark)),
+          Expanded(
+            child: _webViewMode
+                ? _buildWebViewBody()
+                : _buildBody(context, isDark),
+          ),
+          if (!_webViewMode &&
+              _result?.status == DiscussionFetchStatus.ok &&
+              (_result?.totalPages ?? 1) > 1)
+            _buildPagerBar(context),
         ],
       ),
     );
@@ -198,8 +262,8 @@ class _DiscussionSheetState extends State<DiscussionSheet> {
         child: Container(
           decoration: BoxDecoration(
             color: isDark
-                ? Colors.black.withValues(alpha: 0.42)
-                : Colors.white.withValues(alpha: 0.62),
+                ? Colors.black.withValues(alpha: 0.46)
+                : Colors.white.withValues(alpha: 0.68),
             borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
           ),
           child: inner,
@@ -216,6 +280,56 @@ class _DiscussionSheetState extends State<DiscussionSheet> {
     );
   }
 
+  Widget _buildWebViewBody() {
+    if (_webCtrl == null) return const SizedBox.shrink();
+    return Column(
+      children: [
+        if (_webLoading) const LinearProgressIndicator(minHeight: 2),
+        Expanded(child: WebViewWidget(controller: _webCtrl!)),
+      ],
+    );
+  }
+
+  Widget _buildPagerBar(BuildContext context) {
+    final res = _result!;
+    final theme = Theme.of(context);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+      decoration: BoxDecoration(
+        border: Border(
+          top: BorderSide(color: theme.dividerColor.withValues(alpha: 0.35)),
+        ),
+      ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          TextButton.icon(
+            onPressed: (_loading || res.currentPage <= 1)
+                ? null
+                : () => _load(page: res.currentPage - 1),
+            icon: const Icon(Icons.chevron_left_rounded, size: 18),
+            label: const Text('上一页'),
+          ),
+          Text(
+            '第 ${res.currentPage} / ${res.totalPages} 页',
+            style: TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w500,
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+          TextButton.icon(
+            onPressed: (_loading || res.currentPage >= res.totalPages)
+                ? null
+                : () => _load(page: res.currentPage + 1),
+            icon: const Icon(Icons.chevron_right_rounded, size: 18),
+            label: const Text('下一页'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildBody(BuildContext context, bool isDark) {
     final theme = Theme.of(context);
     if (_loading) {
@@ -225,7 +339,7 @@ class _DiscussionSheetState extends State<DiscussionSheet> {
           children: [
             CircularProgressIndicator(strokeWidth: 2.5),
             SizedBox(height: 12),
-            Text('正在加载讨论区…', style: TextStyle(fontSize: 13)),
+            Text('正在从主站加载讨论区…', style: TextStyle(fontSize: 13)),
           ],
         ),
       );
@@ -250,7 +364,7 @@ class _DiscussionSheetState extends State<DiscussionSheet> {
               ),
               const SizedBox(height: 14),
               Text(
-                expired ? 'Wikidot 登录态已过期' : '登录后即可查看讨论区',
+                expired ? 'Wikidot 主站登录态已过期' : '登录后即可查看讨论区',
                 style: const TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.w600,
@@ -258,7 +372,7 @@ class _DiscussionSheetState extends State<DiscussionSheet> {
               ),
               const SizedBox(height: 8),
               Text(
-                'SCP 基金会中文分部的讨论区与作者自述需要登录 Wikidot 账号后才可见。',
+                'SCP 基金会中文分部讨论区仅支持通过官方主站登录后查看。',
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   fontSize: 13,
@@ -267,10 +381,23 @@ class _DiscussionSheetState extends State<DiscussionSheet> {
                 ),
               ),
               const SizedBox(height: 18),
-              FilledButton.icon(
-                onPressed: _openLogin,
-                icon: const Icon(Icons.login_rounded, size: 18),
-                label: Text(expired ? '重新登录 Wikidot' : '登录 Wikidot 账号'),
+              Wrap(
+                spacing: 10,
+                runSpacing: 8,
+                alignment: WrapAlignment.center,
+                children: [
+                  FilledButton.icon(
+                    onPressed: _openLogin,
+                    icon: const Icon(Icons.login_rounded, size: 18),
+                    label: Text(expired ? '重新登录 Wikidot' : '登录 Wikidot 账号'),
+                  ),
+                  if (res.threadUrl != null)
+                    OutlinedButton.icon(
+                      onPressed: _openWebViewMode,
+                      icon: const Icon(Icons.web_outlined, size: 17),
+                      label: const Text('主站视图打开'),
+                    ),
+                ],
               ),
             ],
           ),
@@ -299,11 +426,23 @@ class _DiscussionSheetState extends State<DiscussionSheet> {
                 textAlign: TextAlign.center,
                 style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
               ),
-              const SizedBox(height: 12),
-              OutlinedButton.icon(
-                onPressed: _load,
-                icon: const Icon(Icons.refresh_rounded, size: 16),
-                label: const Text('重试'),
+              const SizedBox(height: 14),
+              Wrap(
+                spacing: 10,
+                runSpacing: 8,
+                alignment: WrapAlignment.center,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: () => _load(),
+                    icon: const Icon(Icons.refresh_rounded, size: 16),
+                    label: const Text('重试'),
+                  ),
+                  FilledButton.tonalIcon(
+                    onPressed: _openWebViewMode,
+                    icon: const Icon(Icons.web_outlined, size: 16),
+                    label: const Text('用主站视图打开'),
+                  ),
+                ],
               ),
             ],
           ),
@@ -318,7 +457,7 @@ class _DiscussionSheetState extends State<DiscussionSheet> {
     if (list.isEmpty) {
       return Center(
         child: Text(
-          _authorOnly ? '暂未匹配到作者回复' : '讨论区暂无回复',
+          _authorOnly ? '本页暂未匹配到作者回复' : '讨论区暂无回复',
           style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
         ),
       );
@@ -332,12 +471,12 @@ class _DiscussionSheetState extends State<DiscussionSheet> {
         final item = list[index];
         final indent = item.depth * 14.0;
         final cardBg = item.isAuthor
-            ? theme.colorScheme.primary.withValues(alpha: isDark ? 0.14 : 0.07)
+            ? theme.colorScheme.primary.withValues(alpha: isDark ? 0.16 : 0.08)
             : (isDark
-                ? Colors.white.withValues(alpha: 0.05)
-                : Colors.black.withValues(alpha: 0.035));
+                ? Colors.white.withValues(alpha: 0.06)
+                : Colors.black.withValues(alpha: 0.04));
         final borderColor = item.isAuthor
-            ? theme.colorScheme.primary.withValues(alpha: 0.4)
+            ? theme.colorScheme.primary.withValues(alpha: 0.45)
             : Colors.transparent;
 
         return Padding(
@@ -411,7 +550,8 @@ class _DiscussionSheetState extends State<DiscussionSheet> {
                       ),
                   ],
                 ),
-                if (item.title.isNotEmpty && item.title != 'Re: ${widget.articleTitle}') ...[
+                if (item.title.isNotEmpty &&
+                    item.title != 'Re: ${widget.articleTitle}') ...[
                   const SizedBox(height: 6),
                   Text(
                     item.title,

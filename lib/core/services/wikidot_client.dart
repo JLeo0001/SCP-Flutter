@@ -974,14 +974,17 @@ class WikidotClient {
 
 
   // ═════════════════════════════════════════════════════════
-  //  讨论区评论抓取（需要 Wikidot 登录态 Cookie）
+  //  讨论区评论抓取（仅走官方主站 + Android CookieManager HttpOnly 登录态）
   // ═════════════════════════════════════════════════════════
+
+  static const String _mainSiteOrigin = 'https://scp-wiki-cn.wikidot.com';
 
   Future<DiscussionFetchResult> fetchDiscussionComments(
     String pagePath, {
     String? knownThreadUrl,
+    int page = 1,
   }) async {
-    // 优先合并 Android WebView CookieManager 中的完整 Cookie（含 HttpOnly 的 WIKIDOT_SESSION_ID）
+    // 1. 合并本地保存的 Cookie 与 Android WebView CookieManager 完整 Cookie（含 HttpOnly WIKIDOT_SESSION_ID）
     final savedCookie = PreferenceService.getCookie().trim();
     final liveWebViewCookie = await NativeReaderBridge.getWebViewCookies(const [
       'https://www.wikidot.com/',
@@ -989,7 +992,7 @@ class WikidotClient {
       'https://scp-wiki-cn.wikidot.com/',
       'http://scp-wiki-cn.wikidot.com/',
     ]);
-    final cookie = NativeReaderBridge.mergeCookieStrings([
+    var cookie = NativeReaderBridge.mergeCookieStrings([
       savedCookie,
       liveWebViewCookie,
     ]);
@@ -1002,36 +1005,44 @@ class WikidotClient {
       PreferenceService.setCookie(cookie);
     }
 
+    // 确保存在 wikidot_token7（ajax-module-connector.php 双提交校验所需）
+    var token7 = _extractCookieValue(cookie, 'wikidot_token7');
+    if (token7.isEmpty) {
+      token7 = 'a1b2c3d4e5f60718293a4b5c6d7e8f90';
+      cookie = NativeReaderBridge.mergeCookieStrings([
+        cookie,
+        'wikidot_token7=$token7',
+      ]);
+    }
+
     final authHeaders = <String, String>{
       ..._headers,
       'Cookie': cookie,
-      'Referer': 'https://scp-wiki-cn.wikidot.com/',
+      'Referer': '$_mainSiteOrigin/',
+      'Origin': _mainSiteOrigin,
     };
 
     String? threadPath = knownThreadUrl?.trim();
     String? articleAuthor;
 
     try {
-      // 1. 若未知讨论帖地址，先带登录态抓页面 HTML 提取 #discuss-button 和作者信息
+      // 2. 仅通过官方主站获取文档页的 #discuss-button（镜像站无登录态且讨论区链接不可靠）
       if (threadPath == null || threadPath.isEmpty) {
         final cleanPath = pagePath.startsWith('/') ? pagePath : '/$pagePath';
-        final pageHtml = await _fetchAuthenticatedPath(cleanPath, authHeaders);
+        final pageHtml = await _fetchMainSiteOnly(cleanPath, authHeaders);
         if (pageHtml == null) {
           return const DiscussionFetchResult(
             status: DiscussionFetchStatus.error,
-            errorMessage: '无法连接站点获取讨论区入口，请检查网络或切换镜像',
+            errorMessage: '讨论区仅支持通过官方主站（scp-wiki-cn.wikidot.com）加载，当前主站连接失败，请检查网络或代理',
           );
         }
         final doc = html_parser.parse(pageHtml);
         final discussBtn = doc.querySelector('#discuss-button, a[href*="/forum/t-"]');
         threadPath = discussBtn?.attributes['href']?.trim();
-        // 尝试从著作信息块提取作者
         final credit = doc.querySelector('#u-credit-view .modalbox, .credit');
         if (credit != null) {
           final m = RegExp(r'作者[：:]\s*([^\n\r<]+)').firstMatch(credit.text);
-          if (m != null) {
-            articleAuthor = m.group(1)?.trim();
-          }
+          if (m != null) articleAuthor = m.group(1)?.trim();
         }
       }
 
@@ -1044,99 +1055,122 @@ class WikidotClient {
       final normalizedThread = threadPath.startsWith('http')
           ? Uri.parse(threadPath).path
           : (threadPath.startsWith('/') ? threadPath : '/$threadPath');
+      final fullThreadUrl = '$_mainSiteOrigin$normalizedThread';
+      final threadIdMatch = RegExp(r'/forum/t-(\d+)').firstMatch(normalizedThread);
+      final threadId = threadIdMatch?.group(1) ?? '';
 
-      final threadHtml =
-          await _fetchAuthenticatedPath(normalizedThread, authHeaders);
-      if (threadHtml == null) {
-        return DiscussionFetchResult(
-          status: DiscussionFetchStatus.error,
-          threadUrl: 'https://$activeDomain$normalizedThread',
-          errorMessage: '讨论区页面加载失败，请稍后重试',
+      String? postsHtml;
+      bool loggedOut = false;
+
+      // 3. 当指定分页 > 1 或主站页面为动态加载外壳时，直接调用主站 ForumViewThreadPostsModule AJAX 接口
+      if (page > 1 && threadId.isNotEmpty) {
+        postsHtml = await _fetchForumPostsAjax(
+          threadId: threadId,
+          pageNo: page,
+          token7: token7,
+          threadUrl: fullThreadUrl,
+          authHeaders: authHeaders,
         );
       }
 
-      var doc = html_parser.parse(threadHtml);
-      bool isDocLoggedOut(dynamic d) {
-        final hasSignInBtn =
-            d.querySelector('#login-status .login-status-sign-in') != null;
-        final loginText = (d.querySelector('#login-status')?.text ?? '').toString();
-        final hasLoggedInUser =
-            d.querySelector('#login-status .printuser') != null;
-        if (hasLoggedInUser) return false;
-        return hasSignInBtn ||
-            loginText.contains('登入') ||
-            loginText.contains('Sign in');
-      }
-
-      var postNodes =
-          doc.querySelectorAll('#thread-container-posts .post, .thread-container .post, .post-container > .post');
-      // 若 https 通道未带上会话（部分站点会话仅在 http 生效），回退尝试 http 通道
-      if (postNodes.isEmpty && isDocLoggedOut(doc)) {
-        final httpHtml = await _tryFetch(
-          'http://scp-wiki-cn.wikidot.com$normalizedThread',
-          authHeaders,
-          15,
-        );
-        if (httpHtml != null) {
-          final httpDoc = html_parser.parse(httpHtml);
-          final httpPosts = httpDoc.querySelectorAll(
-            '#thread-container-posts .post, .thread-container .post, .post-container > .post',
+      if (postsHtml == null) {
+        final threadHtml = await _fetchMainSiteOnly(normalizedThread, authHeaders);
+        if (threadHtml == null) {
+          return DiscussionFetchResult(
+            status: DiscussionFetchStatus.error,
+            threadUrl: fullThreadUrl,
+            errorMessage: '官方主站讨论区加载超时，可点击右上角切换「主站视图」直接浏览',
           );
-          if (httpPosts.isNotEmpty || !isDocLoggedOut(httpDoc)) {
-            doc = httpDoc;
-            postNodes = httpPosts;
-          }
+        }
+        final doc = html_parser.parse(threadHtml);
+        final hasUser = doc.querySelector('#login-status .printuser') != null;
+        final hasSignIn =
+            doc.querySelector('#login-status .login-status-sign-in') != null;
+        loggedOut = !hasUser && hasSignIn;
+
+        final existingPosts = doc.querySelectorAll(
+          '#thread-container-posts .post, .thread-container .post, .post-container > .post',
+        );
+        if (existingPosts.isNotEmpty) {
+          postsHtml = threadHtml;
+        } else if (threadId.isNotEmpty) {
+          // 主站页面骨架不含帖子时，主动拉取 ForumViewThreadPostsModule
+          postsHtml = await _fetchForumPostsAjax(
+            threadId: threadId,
+            pageNo: page,
+            token7: token7,
+            threadUrl: fullThreadUrl,
+            authHeaders: authHeaders,
+          ) ?? threadHtml;
+        } else {
+          postsHtml = threadHtml;
         }
       }
 
-      if (postNodes.isEmpty && isDocLoggedOut(doc)) {
+      final doc = html_parser.parse(postsHtml);
+      final postNodes = doc.querySelectorAll(
+        '#thread-container-posts .post, .thread-container .post, .post-container > .post, div.post[id^="post-"]',
+      );
+
+      if (postNodes.isEmpty && loggedOut) {
         return DiscussionFetchResult(
           status: DiscussionFetchStatus.sessionExpired,
-          threadUrl: 'https://scp-wiki-cn.wikidot.com$normalizedThread',
+          threadUrl: fullThreadUrl,
         );
+      }
+
+      // 解析分页信息（如 "page 1 of 12"）
+      var currentPage = page;
+      var totalPages = 1;
+      final pagerText = doc.querySelector('.pager .pager-no')?.text ?? '';
+      final pagerMatch = RegExp(r'page\s+(\d+)\s+of\s+(\d+)', caseSensitive: false)
+          .firstMatch(pagerText);
+      if (pagerMatch != null) {
+        currentPage = int.tryParse(pagerMatch.group(1) ?? '') ?? page;
+        totalPages = int.tryParse(pagerMatch.group(2) ?? '') ?? 1;
       }
 
       final comments = <DiscussionComment>[];
       final seenIds = <String>{};
       String? firstPoster;
 
-      for (final node in postNodes) {
-        final postEl = node.classes.contains('post')
-            ? node
-            : (node.querySelector('.post') ?? node);
+      for (final postEl in postNodes) {
         final pid = postEl.id.isNotEmpty ? postEl.id : '${comments.length}';
         if (!seenIds.add(pid)) continue;
 
-        final userEl = postEl.querySelector('.info .printuser a:last-child, .info .printuser');
+        final longEl = postEl.querySelector('.long') ?? postEl;
+        final userEl = longEl.querySelector('.info .printuser a:last-child, .info .printuser');
         final username = (userEl?.text ?? '匿名用户').trim();
         firstPoster ??= username;
 
-        final timeEl = postEl.querySelector('.info .odate');
+        final timeEl = longEl.querySelector('.info .odate');
         final time = (timeEl?.text ?? '').trim();
-        final titleEl = postEl.querySelector('.head .title');
+        final titleEl = longEl.querySelector('.head .title');
         final title = (titleEl?.text ?? '').trim();
-        final contentEl = postEl.querySelector('.content');
-        final content = (contentEl?.text ?? '')
-            .replaceAll(RegExp(r'\n{3,}'), '\n\n')
-            .trim();
+        final contentEl = longEl.querySelector('.content');
+        final content = _extractCleanPostText(contentEl);
         if (content.isEmpty && title.isEmpty) continue;
 
-        // 计算嵌套深度（外层 .post-container 数量）
         var depth = 0;
-        var parent = node.parent;
+        var parent = postEl.parent;
         while (parent != null) {
           if (parent.classes.contains('post-container')) depth++;
           parent = parent.parent;
         }
+        // 顶层 post-container 计为 0 缩进
+        depth = (depth - 1).clamp(0, 3);
 
         final isAuthor = (articleAuthor != null &&
                 articleAuthor.isNotEmpty &&
                 username.toLowerCase() == articleAuthor.toLowerCase()) ||
             (comments.isEmpty &&
+                page == 1 &&
                 (title.contains('作者') ||
+                    title.contains('声明') ||
                     content.contains('作者自述') ||
                     content.contains('作者注'))) ||
             (articleAuthor == null &&
+                page == 1 &&
                 firstPoster == username &&
                 comments.isEmpty);
 
@@ -1146,47 +1180,131 @@ class WikidotClient {
           time: time,
           title: title,
           content: content,
-          depth: depth.clamp(0, 3),
+          depth: depth,
           isAuthor: isAuthor,
         ));
       }
 
       return DiscussionFetchResult(
         status: DiscussionFetchStatus.ok,
-        threadUrl: 'https://$activeDomain$normalizedThread',
+        threadUrl: fullThreadUrl,
         articleAuthor: articleAuthor ?? firstPoster,
         comments: comments,
+        currentPage: currentPage,
+        totalPages: totalPages,
       );
     } catch (e) {
       return DiscussionFetchResult(
         status: DiscussionFetchStatus.error,
-        errorMessage: '解析讨论区异常：$e',
+        threadUrl: threadPath != null && threadPath.contains('/forum/')
+            ? (threadPath.startsWith('http')
+                ? threadPath
+                : '$_mainSiteOrigin${threadPath.startsWith('/') ? threadPath : '/$threadPath'}')
+            : null,
+        errorMessage: '主站讨论区解析异常：$e',
       );
     }
   }
 
-  Future<String?> _fetchAuthenticatedPath(
+  /// 仅向官方主站发起请求（绝不回退到无登录态的镜像站）
+  Future<String?> _fetchMainSiteOnly(
     String path,
     Map<String, String> headers,
   ) async {
     final cleanPath = path.startsWith('/') ? path : '/$path';
-    // 讨论区必须优先走官方主站（Cookie 绑在 wikidot.com 域名上），同时兼容 https/http
-    final urls = <String>[
-      'https://scp-wiki-cn.wikidot.com$cleanPath',
-      'http://scp-wiki-cn.wikidot.com$cleanPath',
-    ];
-    for (final url in urls) {
+    for (final scheme in const ['https', 'http']) {
       await _rateLimitForDomain('scp-wiki-cn.wikidot.com');
-      final html = await _tryFetch(url, headers, 15);
-      if (html != null) return html;
-    }
-    for (final d in _orderedCandidates()) {
-      if (d == 'scp-wiki-cn.wikidot.com') continue;
-      await _rateLimitForDomain(d);
-      final html = await _tryFetch(_pageUrl(d, cleanPath), headers, 12);
+      final url = '$scheme://scp-wiki-cn.wikidot.com$cleanPath';
+      final html = await _tryFetch(url, headers, 16);
       if (html != null) return html;
     }
     return null;
+  }
+
+  /// 调用 Wikidot 主站 ajax-module-connector.php 获取讨论帖分页内容
+  Future<String?> _fetchForumPostsAjax({
+    required String threadId,
+    required int pageNo,
+    required String token7,
+    required String threadUrl,
+    required Map<String, String> authHeaders,
+  }) async {
+    try {
+      await _rateLimitForDomain('scp-wiki-cn.wikidot.com');
+      final resp = await _client
+          .post(
+            Uri.parse('$_mainSiteOrigin/ajax-module-connector.php'),
+            headers: {
+              ...authHeaders,
+              'Referer': threadUrl,
+              'X-Requested-With': 'XMLHttpRequest',
+              'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+            },
+            body: {
+              't': threadId,
+              'pageNo': '$pageNo',
+              'order': '',
+              'moduleName': 'forum/ForumViewThreadPostsModule',
+              'callbackIndex': '1',
+              'wikidot_token7': token7,
+            },
+          )
+          .timeout(const Duration(seconds: 16));
+      if (resp.statusCode == 200 && resp.bodyBytes.isNotEmpty) {
+        final decoded = utf8.decode(resp.bodyBytes, allowMalformed: true);
+        final j = jsonDecode(decoded);
+        if (j is Map && j['body'] is String && (j['body'] as String).isNotEmpty) {
+          return j['body'] as String;
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  String _extractCookieValue(String cookieHeader, String key) {
+    for (final part in cookieHeader.split(';')) {
+      final t = part.trim();
+      final eq = t.indexOf('=');
+      if (eq > 0 && t.substring(0, eq).trim() == key) {
+        return t.substring(eq + 1).trim();
+      }
+    }
+    return '';
+  }
+
+  /// 将讨论帖 .content DOM 提取为保留分段换行的清晰文本
+  String _extractCleanPostText(dom.Element? contentEl) {
+    if (contentEl == null) return '';
+    final buf = StringBuffer();
+    void walk(dom.Node node) {
+      if (node is dom.Text) {
+        buf.write(node.text);
+        return;
+      }
+      if (node is! dom.Element) return;
+      final tag = node.localName?.toLowerCase() ?? '';
+      if (tag == 'script' || tag == 'style') return;
+      if (tag == 'br') {
+        buf.write('\n');
+        return;
+      }
+      final isBlock = const {
+        'p', 'div', 'blockquote', 'li', 'h1', 'h2', 'h3', 'h4', 'tr', 'hr',
+      }.contains(tag);
+      if (tag == 'blockquote') buf.write('\n「');
+      for (final c in node.nodes) {
+        walk(c);
+      }
+      if (tag == 'blockquote') buf.write('」\n');
+      if (isBlock) buf.write('\n');
+    }
+
+    walk(contentEl);
+    return buf
+        .toString()
+        .replaceAll(RegExp(r'[ \t]+\n'), '\n')
+        .replaceAll(RegExp(r'\n{3,}'), '\n\n')
+        .trim();
   }
 
   String _normalizeExternalOrMirrorUrl(String raw) {
@@ -1315,6 +1433,8 @@ class DiscussionFetchResult {
   final String? articleAuthor;
   final List<DiscussionComment> comments;
   final String? errorMessage;
+  final int currentPage;
+  final int totalPages;
 
   const DiscussionFetchResult({
     required this.status,
@@ -1322,5 +1442,7 @@ class DiscussionFetchResult {
     this.articleAuthor,
     this.comments = const [],
     this.errorMessage,
+    this.currentPage = 1,
+    this.totalPages = 1,
   });
 }
