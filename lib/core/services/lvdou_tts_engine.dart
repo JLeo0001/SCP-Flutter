@@ -142,7 +142,10 @@ String buildLvdouTtsRuntimeJs() {
   var curIdx = 0;
   var runId = 0;
   var status = 'idle';
-  var cfg = { voice: 'lvdou', speed: 1.0, pitchOffset: 0.0, lexicon: [], lexVer: 0 };
+  var cfg = { voice: 'lvdou', speed: 1.0, pitchOffset: 0.0, lexicon: [], lexVer: 0, nativeAudio: false };
+  var uttSeq = 0;
+  var activeNativeId = 0;
+  var activeNativeRun = 0;
   var prefetch = { key: '', promise: null };
 
   function ensureAudioCtx() {
@@ -441,6 +444,8 @@ String buildLvdouTtsRuntimeJs() {
   }
 
   function stopSource() {
+    activeNativeId = 0;
+    activeNativeRun = 0;
     if (activeSource) {
       try {
         activeSource.onended = null;
@@ -449,6 +454,23 @@ String buildLvdouTtsRuntimeJs() {
       } catch (_) {}
       activeSource = null;
     }
+  }
+
+  function float32ToPcm16Base64(pcm) {
+    var len = pcm.length;
+    var bytes = new Uint8Array(len * 2);
+    for (var i = 0; i < len; i++) {
+      var s = Math.max(-1, Math.min(1, pcm[i]));
+      var v = s < 0 ? Math.round(s * 32768) : Math.round(s * 32767);
+      bytes[i * 2] = v & 0xff;
+      bytes[i * 2 + 1] = (v >> 8) & 0xff;
+    }
+    var chunks = [];
+    var step = 0x8000;
+    for (var o = 0; o < bytes.length; o += step) {
+      chunks.push(String.fromCharCode.apply(null, bytes.subarray(o, Math.min(o + step, bytes.length))));
+    }
+    return btoa(chunks.join(''));
   }
 
   function cacheKey(idx) {
@@ -482,7 +504,7 @@ String buildLvdouTtsRuntimeJs() {
       clearHighlight();
       status = 'idle';
       curIdx = 0;
-      postState('idle', -1, blocks.length, '');
+      postState('done', -1, blocks.length, '');
       return;
     }
 
@@ -490,13 +512,15 @@ String buildLvdouTtsRuntimeJs() {
     var block = blocks[curIdx];
     setHighlight(block.el);
 
-    var ac;
-    try {
-      ac = ensureAudioCtx();
-    } catch (err) {
-      status = 'error';
-      postState('error', curIdx, blocks.length, previewOf(block.text), err.message);
-      return;
+    var ac = null;
+    if (!cfg.nativeAudio) {
+      try {
+        ac = ensureAudioCtx();
+      } catch (err) {
+        status = 'error';
+        postState('error', curIdx, blocks.length, previewOf(block.text), err.message);
+        return;
+      }
     }
 
     var needLoad = !engines.tts || !engines.g2p;
@@ -521,6 +545,24 @@ String buildLvdouTtsRuntimeJs() {
         return;
       }
 
+      if (cfg.nativeAudio && window.Reader && Reader.postMessage) {
+        var uid = ++uttSeq;
+        activeNativeId = uid;
+        activeNativeRun = myRun;
+        status = 'playing';
+        postState('playing', curIdx, blocks.length, previewOf(block.text));
+        Reader.postMessage(JSON.stringify({
+          t: 'tts_pcm',
+          id: uid,
+          sr: SR,
+          p: previewOf(block.text),
+          b64: float32ToPcm16Base64(pcm)
+        }));
+        schedulePrefetch(curIdx + 1, myRun);
+        return;
+      }
+
+      if (!ac) ac = ensureAudioCtx();
       var buf = ac.createBuffer(1, pcm.length, SR);
       buf.getChannelData(0).set(pcm);
       var src = ac.createBufferSource();
@@ -554,12 +596,36 @@ String buildLvdouTtsRuntimeJs() {
         if (options.voice) cfg.voice = options.voice;
         if (typeof options.speed === 'number') cfg.speed = options.speed;
         if (typeof options.pitchOffset === 'number') cfg.pitchOffset = options.pitchOffset;
+        if (typeof options.nativeAudio === 'boolean') {
+          cfg.nativeAudio = options.nativeAudio;
+        }
         if (Array.isArray(options.lexicon)) {
           cfg.lexicon = options.lexicon;
           cfg.lexVer++;
         }
       }
       prefetch = { key: '', promise: null };
+    },
+    onNativeComplete: function(id) {
+      if (!activeNativeId || id !== activeNativeId || activeNativeRun !== runId) return;
+      activeNativeId = 0;
+      playFrom(curIdx + 1);
+    },
+    startFromText: function(url, options, snippet) {
+      this.configure(url, options);
+      blocks = collectBlocks();
+      var needle = (snippet || '').replace(/\s+/g, ' ').trim();
+      var startIdx = 0;
+      if (needle) {
+        var shortNeedle = needle.length > 24 ? needle.substring(0, 24) : needle;
+        for (var i = 0; i < blocks.length; i++) {
+          if (blocks[i].text.indexOf(shortNeedle) >= 0) {
+            startIdx = i;
+            break;
+          }
+        }
+      }
+      playFrom(startIdx);
     },
     start: function(url, options) {
       this.configure(url, options);

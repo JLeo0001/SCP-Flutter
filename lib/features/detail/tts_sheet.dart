@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../core/services/lvdou_tts_engine.dart';
+import '../../core/services/native_reader_bridge.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/liquid_glass.dart';
 
@@ -9,6 +10,8 @@ import '../../core/theme/liquid_glass.dart';
 class ReadingTtsSheet extends StatefulWidget {
   final String docTitle;
   final ValueNotifier<LvdouTtsState> state;
+  final ValueNotifier<String?> sleepCountdown;
+  final int initialSleepMinutes; // 0=关, -1=播完本篇, >0=分钟数
   final String initialVoice;
   final double initialSpeed;
   final double initialPitch;
@@ -17,12 +20,16 @@ class ReadingTtsSheet extends StatefulWidget {
   final VoidCallback onNext;
   final VoidCallback onStop;
   final VoidCallback onOpenLexicon;
-  final void Function({String? voice, double? speed, double? pitch}) onConfigChanged;
+  final void Function(int minutes) onSetSleepTimer;
+  final void Function({String? voice, double? speed, double? pitch})
+      onConfigChanged;
 
   const ReadingTtsSheet({
     super.key,
     required this.docTitle,
     required this.state,
+    required this.sleepCountdown,
+    required this.initialSleepMinutes,
     required this.initialVoice,
     required this.initialSpeed,
     required this.initialPitch,
@@ -31,6 +38,7 @@ class ReadingTtsSheet extends StatefulWidget {
     required this.onNext,
     required this.onStop,
     required this.onOpenLexicon,
+    required this.onSetSleepTimer,
     required this.onConfigChanged,
   });
 
@@ -42,6 +50,7 @@ class _ReadingTtsSheetState extends State<ReadingTtsSheet> {
   late String _voice = widget.initialVoice;
   late double _speed = widget.initialSpeed;
   late double _pitch = widget.initialPitch;
+  late int _sleepMode = widget.initialSleepMinutes;
 
   String _statusLabel(LvdouTtsState s) {
     switch (s.status) {
@@ -201,7 +210,7 @@ class _ReadingTtsSheetState extends State<ReadingTtsSheet> {
                             ? s.error!
                             : (s.preview.isNotEmpty
                                 ? s.preview
-                                : '点击播放将从当前屏幕位置开始离线朗读正文段落'),
+                                : '点击播放将从当前屏幕位置开始离线朗读；也可划词选择「从此处朗读」'),
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
@@ -272,6 +281,81 @@ class _ReadingTtsSheetState extends State<ReadingTtsSheet> {
                             icon: const Icon(Icons.stop_rounded),
                           ),
                         ],
+                      ),
+                    ],
+                  ),
+                ),
+
+                const SizedBox(height: 12),
+
+                // ── 睡眠定时关闭 ──
+                Container(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                  decoration: BoxDecoration(
+                    color: cardBg,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: cardBorder, width: 0.8),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(Icons.bedtime_outlined,
+                              size: 15, color: cs.onSurfaceVariant),
+                          const SizedBox(width: 6),
+                          Text(
+                            '睡眠定时',
+                            style: TextStyle(
+                              fontSize: HIG.footnote,
+                              fontWeight: FontWeight.w600,
+                              color: cs.onSurfaceVariant,
+                            ),
+                          ),
+                          const Spacer(),
+                          ValueListenableBuilder<String?>(
+                            valueListenable: widget.sleepCountdown,
+                            builder: (_, label, __) {
+                              if (label == null || label.isEmpty) {
+                                return const SizedBox.shrink();
+                              }
+                              return Text(
+                                label,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: cs.primary,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures()
+                                  ],
+                                ),
+                              );
+                            },
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: const [
+                          (val: 0, label: '关闭'),
+                          (val: 15, label: '15 分钟'),
+                          (val: 30, label: '30 分钟'),
+                          (val: 60, label: '60 分钟'),
+                          (val: -1, label: '播完本篇'),
+                        ].map((opt) {
+                          return ChoiceChip(
+                            label: Text(opt.label),
+                            selected: _sleepMode == opt.val,
+                            visualDensity: VisualDensity.compact,
+                            onSelected: (_) {
+                              HapticFeedback.selectionClick();
+                              setState(() => _sleepMode = opt.val);
+                              widget.onSetSleepTimer(opt.val);
+                            },
+                          );
+                        }).toList(),
                       ),
                     ],
                   ),
@@ -401,7 +485,9 @@ class _ReadingTtsSheetState extends State<ReadingTtsSheet> {
 
                 const SizedBox(height: 10),
                 Text(
-                  '内置离线引擎：绿豆 TTS（di404/lvdou-tts · 约 129 KB 含拼音模型，基于标贝 BZNSYP 语料，仅限非商业用途）',
+                  NativeReaderBridge.supportsNativeTtsAudio
+                      ? '已启用原生音频与通知栏媒控（支持后台/息屏播放）· 绿豆 TTS 离线引擎'
+                      : '内置离线引擎：绿豆 TTS（di404/lvdou-tts · 约 129 KB 含拼音模型，仅限非商业用途）',
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontSize: 11,

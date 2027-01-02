@@ -1,19 +1,33 @@
 package com.jleoz.scp
 
+import android.content.ContentValues
+import android.content.Intent
+import android.media.MediaScannerConnection
+import android.os.Build
+import android.os.Environment
+import android.os.Handler
+import android.os.Looper
+import android.provider.MediaStore
 import android.view.ActionMode
 import android.view.WindowManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.io.File
+import java.io.FileOutputStream
 
 class MainActivity : FlutterActivity() {
     /// 阅读页框选文字时由 Dart 侧开启:吞掉系统文字选择菜单(ActionMode),
     /// 改用应用内 Win11 风格框选菜单。Dart 侧通过 scp_app/selection_gate 控制。
     private var suppressSelectionMenu = false
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var ttsChannel: MethodChannel? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "scp_app/selection_gate")
+        val messenger = flutterEngine.dartExecutor.binaryMessenger
+
+        MethodChannel(messenger, "scp_app/selection_gate")
             .setMethodCallHandler { call, result ->
                 if (call.method == "setSuppress") {
                     suppressSelectionMenu = call.argument<Boolean>("value") ?: false
@@ -22,8 +36,9 @@ class MainActivity : FlutterActivity() {
                     result.notImplemented()
                 }
             }
+
         // 阅读设置「屏幕常亮」:由 Dart 侧开关窗口 FLAG_KEEP_SCREEN_ON
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "scp_app/system_flags")
+        MethodChannel(messenger, "scp_app/system_flags")
             .setMethodCallHandler { call, result ->
                 if (call.method == "setKeepScreenOn") {
                     val on = call.argument<Boolean>("value") ?: false
@@ -39,6 +54,139 @@ class MainActivity : FlutterActivity() {
                     result.notImplemented()
                 }
             }
+
+        // 图片/金句卡片保存至系统相册（兼容 Android 10+ MediaStore 无需存储权限）
+        MethodChannel(messenger, "scp_app/media_save")
+            .setMethodCallHandler { call, result ->
+                if (call.method == "saveImage") {
+                    val bytes = call.argument<ByteArray>("bytes")
+                    val name = call.argument<String>("name") ?: "scp_${System.currentTimeMillis()}.png"
+                    val mime = call.argument<String>("mimeType") ?: "image/png"
+                    if (bytes == null || bytes.isEmpty()) {
+                        result.error("EMPTY", "图片数据为空", null)
+                        return@setMethodCallHandler
+                    }
+                    Thread {
+                        try {
+                            val savedPath = saveImageToGallery(bytes, name, mime)
+                            mainHandler.post { result.success(savedPath) }
+                        } catch (e: Throwable) {
+                            mainHandler.post { result.error("SAVE_FAILED", e.message ?: "保存失败", null) }
+                        }
+                    }.start()
+                } else {
+                    result.notImplemented()
+                }
+            }
+
+        // 离线 TTS 原生 AudioTrack + 前台媒体通知通道（支持息屏/后台播放）
+        val channel = MethodChannel(messenger, "scp_app/tts_audio")
+        ttsChannel = channel
+        TtsPlaybackService.onControlCallback = { action ->
+            mainHandler.post {
+                ttsChannel?.invokeMethod("onControl", mapOf("action" to action))
+            }
+        }
+        TtsPlaybackService.onCompleteCallback = { id ->
+            mainHandler.post {
+                ttsChannel?.invokeMethod("onComplete", mapOf("id" to id))
+            }
+        }
+
+        channel.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "playPcm" -> {
+                    val pcm = call.argument<ByteArray>("pcm")
+                    val sr = call.argument<Int>("sampleRate") ?: 24000
+                    val title = call.argument<String>("title") ?: "SCP 离线听书"
+                    val subtitle = call.argument<String>("subtitle") ?: ""
+                    val id = call.argument<Int>("id") ?: 0
+                    if (pcm == null || pcm.isEmpty()) {
+                        result.error("EMPTY", "PCM 数据为空", null)
+                        return@setMethodCallHandler
+                    }
+                    ensureTtsService { svc ->
+                        svc.playPcm(pcm, sr, title, subtitle, id)
+                    }
+                    result.success(true)
+                }
+                "pause" -> {
+                    TtsPlaybackService.instance?.pausePlayback()
+                    result.success(true)
+                }
+                "resume" -> {
+                    TtsPlaybackService.instance?.resumePlayback()
+                    result.success(true)
+                }
+                "stop" -> {
+                    TtsPlaybackService.instance?.stopPlayback()
+                    result.success(true)
+                }
+                "updateMeta" -> {
+                    val title = call.argument<String>("title") ?: ""
+                    val subtitle = call.argument<String>("subtitle") ?: ""
+                    val playing = call.argument<Boolean>("playing") ?: true
+                    TtsPlaybackService.instance?.updateMeta(title, subtitle, playing)
+                    result.success(true)
+                }
+                else -> result.notImplemented()
+            }
+        }
+    }
+
+    private fun ensureTtsService(onReady: (TtsPlaybackService) -> Unit) {
+        val existing = TtsPlaybackService.instance
+        if (existing != null) {
+            onReady(existing)
+            return
+        }
+        val intent = Intent(this, TtsPlaybackService::class.java)
+        try {
+            startService(intent)
+        } catch (_: Throwable) {
+        }
+        fun poll(attempt: Int) {
+            val svc = TtsPlaybackService.instance
+            if (svc != null) {
+                onReady(svc)
+            } else if (attempt < 20) {
+                mainHandler.postDelayed({ poll(attempt + 1) }, 25)
+            }
+        }
+        poll(0)
+    }
+
+    private fun saveImageToGallery(bytes: ByteArray, fileName: String, mimeType: String): String {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val values = ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
+                put(MediaStore.Images.Media.MIME_TYPE, mimeType)
+                put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/SCP基金会")
+                put(MediaStore.Images.Media.IS_PENDING, 1)
+            }
+            val resolver = contentResolver
+            val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                ?: throw IllegalStateException("无法创建相册条目")
+            resolver.openOutputStream(uri)?.use { out ->
+                out.write(bytes)
+                out.flush()
+            } ?: throw IllegalStateException("无法写入相册")
+            values.clear()
+            values.put(MediaStore.Images.Media.IS_PENDING, 0)
+            resolver.update(uri, values, null, null)
+            return "Pictures/SCP基金会/$fileName"
+        } else {
+            @Suppress("DEPRECATION")
+            val dir = File(
+                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES),
+                "SCP基金会"
+            )
+            if (!dir.exists()) dir.mkdirs()
+            val file = File(dir, fileName)
+            FileOutputStream(file).use { it.write(bytes) }
+            MediaScannerConnection.scanFile(this, arrayOf(file.absolutePath), arrayOf(mimeType), null)
+            return file.absolutePath
+        }
     }
 
     override fun onActionModeStarted(mode: ActionMode) {

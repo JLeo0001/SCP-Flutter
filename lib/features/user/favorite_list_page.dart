@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../../core/models/favorite_model.dart';
 import '../../core/services/preference_service.dart';
 import '../../core/theme/liquid_glass.dart';
+import '../detail/quote_card_sheet.dart';
 
 /// 自由收藏页 — 每条收藏独立成框,框内文字可选取
 class FavoriteListPage extends StatefulWidget {
@@ -170,6 +171,22 @@ class _FavoriteListPageState extends State<FavoriteListPage> {
                         color: cs.onSurface.withValues(alpha: 0.45),
                       ),
                     ),
+                  ),
+                  _cardAction(
+                    icon: Icons.style_outlined,
+                    tooltip: '生成金句卡片',
+                    onTap: () {
+                      showAppGlassBottomSheet<void>(
+                        context: context,
+                        showDragHandle: true,
+                        isScrollControlled: true,
+                        builder: (_) => QuoteCardSheet(
+                          quote: e.content,
+                          sourceTitle: e.source,
+                          sourceLink: e.link,
+                        ),
+                      );
+                    },
                   ),
                   _cardAction(
                     icon: Icons.copy_outlined,

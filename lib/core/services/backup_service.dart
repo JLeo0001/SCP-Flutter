@@ -67,6 +67,9 @@ class RestoreResult {
       'records': '历史/待读',
       'positions': '阅读位置',
       'drafts': '草稿',
+      'highlights': '划线批注',
+      'readingLists': '自定义书单',
+      'readingStats': '阅读统计',
     };
     return [
       for (final e in counts.entries)
@@ -103,7 +106,7 @@ class BackupService {
         for (final f in PreferenceService.getFavorites()) f.toJson(),
       ];
     }
-    final needDb = o.likesRead || o.records || o.positions || o.drafts;
+    final needDb = o.likesRead || o.records || o.positions || o.drafts || o.favorites;
     final db = needDb ? await DatabaseHelper.getDataDb() : null;
     if (db != null && o.likesRead) {
       data['likes'] = await db.query('likes');
@@ -116,6 +119,14 @@ class BackupService {
     }
     if (db != null && o.drafts) {
       data['drafts'] = await db.query('drafts');
+    }
+    if (db != null && o.favorites) {
+      data['highlights'] = await db.query('highlights');
+      data['readingLists'] = await db.query('reading_lists');
+      data['readingListItems'] = await db.query('reading_list_items');
+    }
+    if (db != null && o.records) {
+      data['readingStats'] = await db.query('reading_stats');
     }
     return const JsonEncoder.withIndent('  ').convert(data);
   }
@@ -162,7 +173,7 @@ class BackupService {
     }
 
     final needDb =
-        cats.likesRead || cats.records || cats.positions || cats.drafts;
+        cats.likesRead || cats.records || cats.positions || cats.drafts || cats.favorites;
     final db = needDb ? await DatabaseHelper.getDataDb() : null;
     if (db != null && cats.likesRead && raw['likes'] is List) {
       var n = 0;
@@ -233,6 +244,60 @@ class BackupService {
         }
       }
       r.add('drafts', n);
+    }
+    if (db != null && cats.favorites && raw['highlights'] is List) {
+      if (!merge) await db.delete('highlights');
+      var n = 0;
+      for (final row in raw['highlights'] as List) {
+        if (row is! Map<String, dynamic>) continue;
+        final id = row['id'];
+        if (id is! String || id.isEmpty) continue;
+        await db.insert('highlights', row,
+            conflictAlgorithm: ConflictAlgorithm.replace);
+        n++;
+      }
+      r.add('highlights', n);
+    }
+    if (db != null && cats.favorites && raw['readingLists'] is List) {
+      if (!merge) {
+        await db.delete('reading_list_items');
+        await db.delete('reading_lists');
+      }
+      var n = 0;
+      for (final row in raw['readingLists'] as List) {
+        if (row is! Map<String, dynamic>) continue;
+        final id = row['id'];
+        if (id is! String || id.isEmpty) continue;
+        await db.insert('reading_lists', row,
+            conflictAlgorithm: ConflictAlgorithm.replace);
+        n++;
+      }
+      if (raw['readingListItems'] is List) {
+        for (final row in raw['readingListItems'] as List) {
+          if (row is! Map<String, dynamic>) continue;
+          final listId = row['list_id'];
+          final link = row['link'];
+          if (listId is! String || link is! String || listId.isEmpty || link.isEmpty) {
+            continue;
+          }
+          await db.insert('reading_list_items', row,
+              conflictAlgorithm: ConflictAlgorithm.replace);
+        }
+      }
+      r.add('readingLists', n);
+    }
+    if (db != null && cats.records && raw['readingStats'] is List) {
+      if (!merge) await db.delete('reading_stats');
+      var n = 0;
+      for (final row in raw['readingStats'] as List) {
+        if (row is! Map<String, dynamic>) continue;
+        final key = row['day_key'];
+        if (key is! String || key.isEmpty) continue;
+        await db.insert('reading_stats', row,
+            conflictAlgorithm: ConflictAlgorithm.replace);
+        n++;
+      }
+      r.add('readingStats', n);
     }
     return r;
   }

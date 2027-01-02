@@ -8,6 +8,9 @@ import '../models/scp_detail.dart';
 import '../models/scp_record_model.dart';
 import '../models/scp_like_model.dart';
 import '../models/draft_model.dart';
+import '../models/reading_highlight.dart';
+import '../models/reading_list_model.dart';
+import '../models/reading_stat_day.dart';
 
 /// 存储结构优化 — 随用随抓，按需缓存
 ///
@@ -145,7 +148,7 @@ class DatabaseHelper {
       final dbPath = await getDatabasesPath();
       _dataDb = await openDatabase(
         p.join(dbPath, 'scp_data.db'),
-        version: 3,
+        version: 4,
         onConfigure: (db) async {
           await db.rawQuery('PRAGMA journal_mode = WAL');
           await db.rawQuery('PRAGMA synchronous = NORMAL');
@@ -185,6 +188,44 @@ class DatabaseHelper {
             updated_at INTEGER
           )
         ''');
+        await db.execute('''
+          CREATE TABLE IF NOT EXISTS highlights (
+            id TEXT PRIMARY KEY,
+            link TEXT NOT NULL,
+            title TEXT DEFAULT '',
+            quote TEXT NOT NULL,
+            note TEXT DEFAULT '',
+            color_key TEXT DEFAULT 'amber',
+            created_at INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL
+          )
+        ''');
+        await db.execute('''
+          CREATE TABLE IF NOT EXISTS reading_lists (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            description TEXT DEFAULT '',
+            color_key TEXT DEFAULT 'crimson',
+            created_at INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL
+          )
+        ''');
+        await db.execute('''
+          CREATE TABLE IF NOT EXISTS reading_list_items (
+            list_id TEXT NOT NULL,
+            link TEXT NOT NULL,
+            title TEXT DEFAULT '',
+            added_at INTEGER NOT NULL,
+            PRIMARY KEY (list_id, link)
+          )
+        ''');
+        await db.execute('''
+          CREATE TABLE IF NOT EXISTS reading_stats (
+            day_key TEXT PRIMARY KEY,
+            seconds INTEGER NOT NULL DEFAULT 0,
+            articles_count INTEGER NOT NULL DEFAULT 0
+          )
+        ''');
       },
       onUpgrade: (db, oldV, newV) async {
         if (oldV < 2) {
@@ -201,11 +242,53 @@ class DatabaseHelper {
           await db.execute('CREATE INDEX IF NOT EXISTS idx_likes_liked ON likes(liked)');
           await db.execute('CREATE INDEX IF NOT EXISTS idx_likes_read ON likes(has_read)');
         }
+        if (oldV < 4) {
+        await db.execute('''
+          CREATE TABLE IF NOT EXISTS highlights (
+            id TEXT PRIMARY KEY,
+            link TEXT NOT NULL,
+            title TEXT DEFAULT '',
+            quote TEXT NOT NULL,
+            note TEXT DEFAULT '',
+            color_key TEXT DEFAULT 'amber',
+            created_at INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL
+          )
+        ''');
+        await db.execute('''
+          CREATE TABLE IF NOT EXISTS reading_lists (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            description TEXT DEFAULT '',
+            color_key TEXT DEFAULT 'crimson',
+            created_at INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL
+          )
+        ''');
+        await db.execute('''
+          CREATE TABLE IF NOT EXISTS reading_list_items (
+            list_id TEXT NOT NULL,
+            link TEXT NOT NULL,
+            title TEXT DEFAULT '',
+            added_at INTEGER NOT NULL,
+            PRIMARY KEY (list_id, link)
+          )
+        ''');
+        await db.execute('''
+          CREATE TABLE IF NOT EXISTS reading_stats (
+            day_key TEXT PRIMARY KEY,
+            seconds INTEGER NOT NULL DEFAULT 0,
+            articles_count INTEGER NOT NULL DEFAULT 0
+          )
+        ''');
+        }
       },
       onOpen: (db) async {
         await db.execute('CREATE INDEX IF NOT EXISTS idx_records_type_time ON records(list_type, view_time DESC)');
         await db.execute('CREATE INDEX IF NOT EXISTS idx_likes_liked ON likes(liked)');
         await db.execute('CREATE INDEX IF NOT EXISTS idx_likes_read ON likes(has_read)');
+        await db.execute('CREATE INDEX IF NOT EXISTS idx_highlights_link ON highlights(link, created_at DESC)');
+        await db.execute('CREATE INDEX IF NOT EXISTS idx_reading_list_items_list ON reading_list_items(list_id, added_at DESC)');
       },
       );
       return _dataDb!;
@@ -477,6 +560,226 @@ class DatabaseHelper {
     final db = await getCatalogDb();
     final r = await db.rawQuery('SELECT COUNT(DISTINCT scp_type) as c FROM scps');
     return (r.first['c'] ?? 0) as int;
+  }
+
+
+  // ── 划线高亮与批注 ──
+
+  static Future<List<ReadingHighlight>> getHighlightsForLink(String link) async {
+    final db = await getDataDb();
+    final maps = await db.query(
+      'highlights',
+      where: 'link = ?',
+      whereArgs: [link],
+      orderBy: 'created_at ASC',
+    );
+    return maps.map((m) => ReadingHighlight.fromMap(m)).toList();
+  }
+
+  static Future<List<ReadingHighlight>> getAllHighlights() async {
+    final db = await getDataDb();
+    final maps = await db.query('highlights', orderBy: 'updated_at DESC');
+    return maps.map((m) => ReadingHighlight.fromMap(m)).toList();
+  }
+
+  static Future<int> getHighlightCount() async {
+    final db = await getDataDb();
+    final r = await db.rawQuery('SELECT COUNT(*) as c FROM highlights');
+    return (r.first['c'] ?? 0) as int;
+  }
+
+  static Future<void> upsertHighlight(ReadingHighlight h) async {
+    final db = await getDataDb();
+    await db.insert(
+      'highlights',
+      h.toMap(),
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  static Future<void> deleteHighlight(String id) async {
+    final db = await getDataDb();
+    await db.delete('highlights', where: 'id = ?', whereArgs: [id]);
+  }
+
+  // ── 自定义书单 / 收藏分组 ──
+
+  static Future<List<ReadingListModel>> getReadingLists() async {
+    final db = await getDataDb();
+    final rows = await db.rawQuery('''
+      SELECT l.*, COUNT(i.link) AS item_count
+      FROM reading_lists l
+      LEFT JOIN reading_list_items i ON i.list_id = l.id
+      GROUP BY l.id
+      ORDER BY l.updated_at DESC
+    ''');
+    return rows.map((m) => ReadingListModel.fromMap(m)).toList();
+  }
+
+  static Future<int> getReadingListCount() async {
+    final db = await getDataDb();
+    final r = await db.rawQuery('SELECT COUNT(*) as c FROM reading_lists');
+    return (r.first['c'] ?? 0) as int;
+  }
+
+  static Future<void> upsertReadingList(ReadingListModel list) async {
+    final db = await getDataDb();
+    await db.insert(
+      'reading_lists',
+      list.toMap(),
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  static Future<void> deleteReadingList(String id) async {
+    final db = await getDataDb();
+    await db.transaction((txn) async {
+      await txn.delete('reading_list_items', where: 'list_id = ?', whereArgs: [id]);
+      await txn.delete('reading_lists', where: 'id = ?', whereArgs: [id]);
+    });
+  }
+
+  static Future<List<ReadingListItem>> getReadingListItems(String listId) async {
+    final db = await getDataDb();
+    final rows = await db.query(
+      'reading_list_items',
+      where: 'list_id = ?',
+      whereArgs: [listId],
+      orderBy: 'added_at DESC',
+    );
+    return rows.map((m) => ReadingListItem.fromMap(m)).toList();
+  }
+
+  static Future<Set<String>> getReadingListIdsForLink(String link) async {
+    final db = await getDataDb();
+    final rows = await db.query(
+      'reading_list_items',
+      columns: ['list_id'],
+      where: 'link = ?',
+      whereArgs: [link],
+    );
+    return rows.map((r) => (r['list_id'] ?? '').toString()).toSet();
+  }
+
+  static Future<void> addItemToReadingList({
+    required String listId,
+    required String link,
+    required String title,
+  }) async {
+    final db = await getDataDb();
+    final now = DateTime.now().millisecondsSinceEpoch;
+    await db.transaction((txn) async {
+      await txn.insert(
+        'reading_list_items',
+        {
+          'list_id': listId,
+          'link': link,
+          'title': title,
+          'added_at': now,
+        },
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+      await txn.update(
+        'reading_lists',
+        {'updated_at': now},
+        where: 'id = ?',
+        whereArgs: [listId],
+      );
+    });
+  }
+
+  static Future<void> removeItemFromReadingList(String listId, String link) async {
+    final db = await getDataDb();
+    await db.delete(
+      'reading_list_items',
+      where: 'list_id = ? AND link = ?',
+      whereArgs: [listId, link],
+    );
+  }
+
+  // ── 每日阅读统计 ──
+
+  static Future<void> recordReadingTime({
+    required int addSeconds,
+    int addArticles = 0,
+    DateTime? date,
+  }) async {
+    if (addSeconds <= 0 && addArticles <= 0) return;
+    final db = await getDataDb();
+    final key = ReadingStatDay.formatDayKey(date ?? DateTime.now());
+    await db.rawInsert('''
+      INSERT INTO reading_stats (day_key, seconds, articles_count)
+      VALUES (?, ?, ?)
+      ON CONFLICT(day_key) DO UPDATE SET
+        seconds = seconds + excluded.seconds,
+        articles_count = articles_count + excluded.articles_count
+    ''', [key, addSeconds, addArticles]);
+  }
+
+  static Future<List<ReadingStatDay>> getAllReadingStats() async {
+    final db = await getDataDb();
+    final rows = await db.query('reading_stats', orderBy: 'day_key ASC');
+    return rows.map((m) => ReadingStatDay.fromMap(m)).toList();
+  }
+
+  static Future<int> getTotalReadingSeconds() async {
+    final db = await getDataDb();
+    final r = await db.rawQuery('SELECT COALESCE(SUM(seconds), 0) as s FROM reading_stats');
+    return (r.first['s'] ?? 0) as int;
+  }
+
+  /// 计算当前连续阅读天数（今天或昨天起算）
+  static Future<int> getReadingStreakDays() async {
+    final stats = await getAllReadingStats();
+    final activeDays = <String>{
+      for (final s in stats)
+        if (s.seconds >= 10 || s.articlesCount > 0) s.dayKey,
+    };
+    if (activeDays.isEmpty) return 0;
+    var cursor = DateTime.now();
+    if (!activeDays.contains(ReadingStatDay.formatDayKey(cursor))) {
+      cursor = cursor.subtract(const Duration(days: 1));
+      if (!activeDays.contains(ReadingStatDay.formatDayKey(cursor))) {
+        return 0;
+      }
+    }
+    int streak = 0;
+    while (activeDays.contains(ReadingStatDay.formatDayKey(cursor))) {
+      streak++;
+      cursor = cursor.subtract(const Duration(days: 1));
+    }
+    return streak;
+  }
+
+  /// 查找相邻 SCP 条目（按编号 ±1，支持 scp-173 / scp-cn-100 等格式）
+  static Future<({ScpItemModel? prev, ScpItemModel? next})> getAdjacentScp(
+      String link) async {
+    final slug = link.startsWith('/') ? link.substring(1) : link;
+    final m = RegExp(r'^(scp-(?:[a-z]{2,3}-)?)(\d+)$', caseSensitive: false)
+        .firstMatch(slug.trim());
+    if (m == null) return (prev: null, next: null);
+    final prefix = m.group(1)!.toLowerCase();
+    final numStr = m.group(2)!;
+    final numVal = int.tryParse(numStr);
+    if (numVal == null) return (prev: null, next: null);
+    final padWidth = numStr.length >= 3 ? numStr.length : 3;
+
+    Future<ScpItemModel?> lookup(int n) async {
+      if (n < 1) return null;
+      final formatted = n.toString().padLeft(padWidth, '0');
+      final candidate = '/$prefix$formatted';
+      final found = await getScpByLink(candidate);
+      if (found != null) return found;
+      return ScpItemModel(
+        link: candidate,
+        title: '$prefix$formatted'.toUpperCase(),
+        scpType: 1,
+      );
+    }
+
+    final prev = await lookup(numVal - 1);
+    final next = await lookup(numVal + 1);
+    return (prev: prev, next: next);
   }
 
   /// 获取目录中最大 _id（用于判断是否需要更新）

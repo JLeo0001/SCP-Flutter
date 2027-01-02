@@ -1,0 +1,334 @@
+/// 阅读页增强 CSS 与 JS 注入脚本：
+/// - 页内搜索高亮与上/下一个跳转（自动展开折叠块）
+/// - 一键展开/收起全部折叠块
+/// - 正文划线高亮回显、点击编辑批注与定位跳转
+/// - 图片集合提取并桥接原生全屏灯箱
+String buildReaderEnhancementsCss() {
+  return '''
+  mark._find-hit {
+    background: rgba(250, 204, 21, 0.38);
+    color: inherit;
+    border-radius: 3px;
+    padding: 0 1px;
+  }
+  mark._find-hit._find-cur {
+    background: #f97316;
+    color: #fff !important;
+    box-shadow: 0 0 0 2px rgba(249, 115, 22, 0.35);
+  }
+  mark._hl-mark {
+    color: inherit;
+    border-radius: 3px;
+    padding: 0 1px;
+    cursor: pointer;
+    transition: box-shadow .18s ease;
+  }
+  mark._hl-mark._hl-amber { background: rgba(245, 158, 11, 0.28); }
+  mark._hl-mark._hl-mint  { background: rgba(16, 185, 129, 0.25); }
+  mark._hl-mark._hl-sky   { background: rgba(59, 130, 246, 0.24); }
+  mark._hl-mark._hl-rose  { background: rgba(244, 63, 94, 0.24); }
+  mark._hl-mark[data-has-note="1"] {
+    text-decoration: underline wavy;
+    text-decoration-thickness: 1.4px;
+    text-underline-offset: 3px;
+  }
+  mark._hl-mark._hl-pulse {
+    box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.55);
+  }
+''';
+}
+
+String buildReaderEnhancementsJs() {
+  return r'''
+(function(){
+  if (window.__readerExt) return;
+
+  function postReader(obj) {
+    try {
+      if (window.Reader && Reader.postMessage) {
+        Reader.postMessage(JSON.stringify(obj));
+      }
+    } catch (_) {}
+  }
+
+  function revealAncestors(el) {
+    var cur = el;
+    var changed = false;
+    while (cur && cur !== document.body) {
+      if (cur.classList) {
+        if (cur.classList.contains('collapsible-block-unfolded')) {
+          var cb = cur.closest('.collapsible-block');
+          if (cb) {
+            var cf = cb.querySelector('.collapsible-block-folded');
+            if (cf && cf.style.display !== 'none') {
+              cf.style.display = 'none';
+              cur.style.display = 'block';
+              changed = true;
+            }
+          }
+        }
+        if (cur.classList.contains('foldable-block-unfolded')) {
+          var fb = cur.closest('.foldable-block');
+          if (fb) {
+            var ff = fb.querySelector('.foldable-block-folded');
+            if (ff && ff.style.display !== 'none') {
+              ff.style.display = 'none';
+              cur.style.display = 'block';
+              changed = true;
+            }
+          }
+        }
+      }
+      if (cur.tagName === 'DETAILS' && !cur.open) {
+        cur.open = true;
+        changed = true;
+      }
+      cur = cur.parentElement;
+    }
+    if (changed && window.__remeasureToc) {
+      setTimeout(window.__remeasureToc, 80);
+    }
+    return changed;
+  }
+
+  function unwrapSelector(sel) {
+    var nodes = document.querySelectorAll(sel);
+    for (var i = 0; i < nodes.length; i++) {
+      var m = nodes[i];
+      var p = m.parentNode;
+      if (!p) continue;
+      while (m.firstChild) p.insertBefore(m.firstChild, m);
+      p.removeChild(m);
+      p.normalize();
+    }
+  }
+
+  function isSkippableNode(node) {
+    var p = node.parentElement;
+    if (!p) return true;
+    return !!p.closest('script, style, noscript, #toc, #_fnpop, #_lightbox, #_progress, #_ruler, mark._find-hit');
+  }
+
+  // ── 页内搜索 ──
+  var findHits = [];
+  var findCur = -1;
+
+  function focusFindHit(idx) {
+    if (!findHits.length) {
+      postReader({ t: 'find', total: 0, current: 0 });
+      return;
+    }
+    if (findCur >= 0 && findCur < findHits.length) {
+      findHits[findCur].classList.remove('_find-cur');
+    }
+    findCur = ((idx % findHits.length) + findHits.length) % findHits.length;
+    var el = findHits[findCur];
+    el.classList.add('_find-cur');
+    var rev = revealAncestors(el);
+    var go = function() {
+      try { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (_) {}
+    };
+    if (rev) requestAnimationFrame(go); else go();
+    postReader({ t: 'find', total: findHits.length, current: findCur + 1 });
+  }
+
+  function findClear() {
+    unwrapSelector('mark._find-hit');
+    findHits = [];
+    findCur = -1;
+    postReader({ t: 'find', total: 0, current: 0 });
+  }
+
+  function findInPage(query) {
+    unwrapSelector('mark._find-hit');
+    findHits = [];
+    findCur = -1;
+    var q = (query || '').trim();
+    if (!q) {
+      postReader({ t: 'find', total: 0, current: 0 });
+      return;
+    }
+    var ql = q.toLowerCase();
+    var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null, false);
+    var textNodes = [];
+    var n;
+    while ((n = walker.nextNode())) {
+      if (!n.nodeValue || !n.nodeValue.trim()) continue;
+      if (isSkippableNode(n)) continue;
+      if (n.nodeValue.toLowerCase().indexOf(ql) >= 0) textNodes.push(n);
+    }
+    for (var i = 0; i < textNodes.length; i++) {
+      var tn = textNodes[i];
+      var val = tn.nodeValue;
+      var low = val.toLowerCase();
+      var pos = 0;
+      var idx;
+      var frag = document.createDocumentFragment();
+      while ((idx = low.indexOf(ql, pos)) >= 0) {
+        if (idx > pos) frag.appendChild(document.createTextNode(val.slice(pos, idx)));
+        var mk = document.createElement('mark');
+        mk.className = '_find-hit';
+        mk.textContent = val.slice(idx, idx + q.length);
+        frag.appendChild(mk);
+        findHits.push(mk);
+        pos = idx + q.length;
+      }
+      if (pos < val.length) frag.appendChild(document.createTextNode(val.slice(pos)));
+      if (tn.parentNode) tn.parentNode.replaceChild(frag, tn);
+    }
+    if (findHits.length) {
+      focusFindHit(0);
+    } else {
+      postReader({ t: 'find', total: 0, current: 0 });
+    }
+  }
+
+  // ── 一键展开/收起全部折叠块 ──
+  function toggleAllCollapsibles(expand) {
+    var count = 0;
+    var cbs = document.querySelectorAll('.collapsible-block');
+    for (var i = 0; i < cbs.length; i++) {
+      var f = cbs[i].querySelector('.collapsible-block-folded');
+      var u = cbs[i].querySelector('.collapsible-block-unfolded');
+      if (f && u) {
+        f.style.display = expand ? 'none' : 'block';
+        u.style.display = expand ? 'block' : 'none';
+        count++;
+      }
+    }
+    var fbs = document.querySelectorAll('.foldable-block');
+    for (var j = 0; j < fbs.length; j++) {
+      var ff = fbs[j].querySelector('.foldable-block-folded');
+      var fu = fbs[j].querySelector('.foldable-block-unfolded');
+      if (ff && fu) {
+        ff.style.display = expand ? 'none' : 'block';
+        fu.style.display = expand ? 'block' : 'none';
+        count++;
+      }
+    }
+    var dets = document.querySelectorAll('details');
+    for (var k = 0; k < dets.length; k++) {
+      dets[k].open = !!expand;
+      count++;
+    }
+    if (window.__remeasureToc) setTimeout(window.__remeasureToc, 80);
+    return count;
+  }
+
+  // ── 正文划线高亮回显 ──
+  function applyHighlights(list) {
+    unwrapSelector('mark._hl-mark');
+    if (!Array.isArray(list) || !list.length) return;
+    for (var h = 0; h < list.length; h++) {
+      var item = list[h];
+      if (!item || !item.id || !item.quote) continue;
+      var q = String(item.quote).trim();
+      if (!q) continue;
+      // 优先完整匹配，其次取前 80 字（跨段落长选区兜底）
+      var needles = [q];
+      var firstLine = q.split(/\r?\n/)[0].trim();
+      if (firstLine && firstLine !== q) needles.push(firstLine);
+      if (firstLine.length > 60) needles.push(firstLine.slice(0, 60));
+
+      var applied = false;
+      for (var ni = 0; ni < needles.length && !applied; ni++) {
+        var needle = needles[ni];
+        var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null, false);
+        var node;
+        while ((node = walker.nextNode())) {
+          if (!node.nodeValue) continue;
+          var pe = node.parentElement;
+          if (!pe || pe.closest('script, style, noscript, #toc, #_fnpop, mark._hl-mark')) continue;
+          var idx = node.nodeValue.indexOf(needle);
+          if (idx >= 0) {
+            var val = node.nodeValue;
+            var frag = document.createDocumentFragment();
+            if (idx > 0) frag.appendChild(document.createTextNode(val.slice(0, idx)));
+            var mk = document.createElement('mark');
+            mk.className = '_hl-mark _hl-' + (item.color || 'amber');
+            mk.setAttribute('data-hl-id', String(item.id));
+            mk.setAttribute('data-has-note', item.hasNote ? '1' : '0');
+            mk.textContent = val.slice(idx, idx + needle.length);
+            frag.appendChild(mk);
+            if (idx + needle.length < val.length) {
+              frag.appendChild(document.createTextNode(val.slice(idx + needle.length)));
+            }
+            if (node.parentNode) node.parentNode.replaceChild(frag, node);
+            applied = true;
+            break;
+          }
+        }
+      }
+    }
+  }
+
+  function jumpHighlight(id) {
+    var el = document.querySelector('mark._hl-mark[data-hl-id="' + String(id).replace(/"/g, '\\"') + '"]');
+    if (!el) return;
+    var rev = revealAncestors(el);
+    var go = function() {
+      try { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (_) {}
+      el.classList.add('_hl-pulse');
+      setTimeout(function(){ el.classList.remove('_hl-pulse'); }, 1200);
+    };
+    if (rev) requestAnimationFrame(go); else go();
+  }
+
+  // 点击正文划线 → 通知 Flutter 打开批注编辑器
+  document.addEventListener('click', function(e) {
+    var mk = e.target && e.target.closest ? e.target.closest('mark._hl-mark') : null;
+    if (mk) {
+      var id = mk.getAttribute('data-hl-id');
+      if (id) {
+        e.preventDefault();
+        e.stopPropagation();
+        postReader({ t: 'hl_click', id: id });
+      }
+    }
+  }, true);
+
+  // ── 收集页面图片并触发原生灯箱 ──
+  function openNativeLightbox(clickedImg) {
+    var imgRe = /\.(png|jpe?g|gif|webp|bmp|svg)(\?.*)?$/i;
+    var all = document.querySelectorAll('img');
+    var items = [];
+    var targetIdx = 0;
+    for (var i = 0; i < all.length; i++) {
+      var im = all[i];
+      if (im.closest('#toc, #_fnpop, #_lightbox, .page-rate-widget-box')) continue;
+      var src = im.currentSrc || im.src || '';
+      var la = im.closest('a');
+      var href = la ? (la.href || '') : '';
+      var finalSrc = imgRe.test(href) ? href : src;
+      if (!finalSrc) continue;
+      if (!imgRe.test(finalSrc) && finalSrc.indexOf('data:image/') !== 0) continue;
+      var rect = im.getBoundingClientRect();
+      if (im !== clickedImg && rect.width > 0 && rect.width < 36 && rect.height < 36) continue;
+      var cap = '';
+      var blk = im.closest('.scp-image-block');
+      if (blk) {
+        var cp = blk.querySelector('.scp-image-caption');
+        if (cp) cap = (cp.textContent || '').trim();
+      }
+      if (!cap && im.alt) cap = im.alt.trim();
+      if (im === clickedImg) targetIdx = items.length;
+      items.push({ src: finalSrc, caption: cap });
+    }
+    if (!items.length) return false;
+    postReader({ t: 'lightbox', index: targetIdx, items: items });
+    return true;
+  }
+
+  window.__readerExt = {
+    find: findInPage,
+    findNext: function(){ focusFindHit(findCur + 1); },
+    findPrev: function(){ focusFindHit(findCur - 1); },
+    findClear: findClear,
+    toggleAllCollapsibles: toggleAllCollapsibles,
+    applyHighlights: applyHighlights,
+    jumpHighlight: jumpHighlight,
+    openNativeLightbox: openNativeLightbox
+  };
+})();
+''';
+}

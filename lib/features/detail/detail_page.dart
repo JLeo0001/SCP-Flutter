@@ -29,6 +29,14 @@ import 'reading_settings.dart';
 import 'selection_menu.dart';
 import 'toc_sheet.dart';
 import 'tts_lexicon_page.dart';
+import '../../core/models/reading_highlight.dart';
+import '../../core/models/scp_item_model.dart';
+import '../../core/services/native_reader_bridge.dart';
+import '../user/reading_lists_page.dart';
+import 'highlight_sheets.dart';
+import 'image_lightbox_page.dart';
+import 'quote_card_sheet.dart';
+import 'reader_enhancements_js.dart';
 import 'tts_sheet.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart' as lg;
 import '../../core/theme/hig_layout.dart';
@@ -71,6 +79,22 @@ class _DetailPageState extends State<DetailPage> with WidgetsBindingObserver, Ro
   final ValueNotifier<int> _tocActive = ValueNotifier<int>(-1);
   final ValueNotifier<LvdouTtsState> _ttsState =
       ValueNotifier<LvdouTtsState>(const LvdouTtsState());
+  final ValueNotifier<String?> _ttsSleepLabel = ValueNotifier<String?>(null);
+  int _ttsSleepMinutes = 0; // 0=关, -1=播完本篇, >0=分钟数
+  DateTime? _ttsSleepEndAt;
+  Timer? _ttsSleepTicker;
+  bool _findOpen = false;
+  final TextEditingController _findCtrl = TextEditingController();
+  int _findCurrent = 0;
+  int _findTotal = 0;
+  bool _allExpanded = false;
+  List<ReadingHighlight> _highlights = [];
+  ScpItemModel? _prevScp;
+  ScpItemModel? _nextScp;
+  int _wordCount = 0;
+  Timer? _statTimer;
+  bool _appResumed = true;
+  bool _statArticleCounted = false;
   bool _tocSidebarOpen = false; // 当前章节索引
   static const MethodChannel _selectionGate =
       MethodChannel('scp_app/selection_gate'); // 原生层吞掉系统选择菜单
@@ -84,8 +108,56 @@ class _DetailPageState extends State<DetailPage> with WidgetsBindingObserver, Ro
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _setSelectionGate(true);
+    _bindNativeTts();
+    _startReadingStatTimer();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _loadData();
+    });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _appResumed = state == AppLifecycleState.resumed;
+  }
+
+  void _bindNativeTts() {
+    if (!NativeReaderBridge.supportsNativeTtsAudio) return;
+    NativeReaderBridge.bindTtsCallbacks(
+      onControl: (action) {
+        if (!mounted) return;
+        switch (action) {
+          case 'prev':
+            _ttsPrev();
+            break;
+          case 'toggle':
+            _ttsTogglePlay();
+            break;
+          case 'next':
+            _ttsNext();
+            break;
+          case 'stop':
+            _ttsStop();
+            break;
+        }
+      },
+      onComplete: (id) {
+        if (!mounted) return;
+        try {
+          _webController?.runJavaScript(
+            'window.__lvdou && window.__lvdou.onNativeComplete($id)',
+          );
+        } catch (_) {}
+      },
+    );
+  }
+
+  void _startReadingStatTimer() {
+    _statTimer?.cancel();
+    _statTimer = Timer.periodic(const Duration(seconds: 15), (_) {
+      if (!mounted || !_appResumed || _loading) return;
+      final addArt = _statArticleCounted ? 0 : 1;
+      _statArticleCounted = true;
+      DatabaseHelper.recordReadingTime(addSeconds: 15, addArticles: addArt);
     });
   }
 
@@ -126,8 +198,13 @@ class _DetailPageState extends State<DetailPage> with WidgetsBindingObserver, Ro
     _setSelectionGate(false);
     _stopAutoScroll();
     _stopPositionTimer(saveFinal: true);
+    _statTimer?.cancel();
+    _ttsSleepTicker?.cancel();
+    NativeReaderBridge.unbindTtsCallbacks();
     _ttsStop(silent: true);
     _ttsState.dispose();
+    _ttsSleepLabel.dispose();
+    _findCtrl.dispose();
     _tocActive.dispose();
     _selection.dispose();
     // 离开阅读页时清除常亮窗口标志
@@ -833,6 +910,7 @@ $customFontFaces
     transition: opacity 0.18s ease, transform 0.18s ease;
   }
   ._fnpop.show { opacity: 1; transform: translateY(0); }
+  ${buildReaderEnhancementsCss()}
   #_progress {
     position: fixed; top: 0; left: 0; height: 2px;
     background: $linkColor; width: 0%;
@@ -1133,6 +1211,7 @@ document.addEventListener('click',function(e){
     var imgRe=/[.](png|jpe?g|gif|webp|bmp|svg)([?].*)?[\$]/i;
     if(imgRe.test(src)||imgRe.test(href)){
       e.preventDefault();e.stopPropagation();
+      if(window.__readerExt && window.__readerExt.openNativeLightbox(im)) return;
       var box=document.createElement('div');box.id='_lightbox';
       var big=document.createElement('img');big.src=imgRe.test(href)?href:src;
       box.appendChild(big);
@@ -1264,6 +1343,7 @@ document.addEventListener('click',function(e){
 });
 $darkFixJs
 ${buildLvdouTtsRuntimeJs()}
+${buildReaderEnhancementsJs()}
 </script></head><body>
 <div id="_progress"></div>
 <div id="_ruler"></div>
@@ -1372,8 +1452,7 @@ $content
               final m = match; // 局部固定非空引用
               dbTitle = m.title;
               if (mounted) {
-                Navigator.push(context,
-                    MaterialPageRoute(builder: (_) => DetailPage(link: m.link, title: m.title)));
+                _showInternalLinkPreview(m.link, m.title);
                 return NavigationDecision.prevent;
               }
             }
@@ -1393,7 +1472,9 @@ $content
       },
     ));
 
+    _wordCount = ArticleText.extract(content).replaceAll(RegExp(r'\s+'), '').length;
     await ctrl.loadHtmlString(html, baseUrl: WikidotClient.instance.activeBaseUrl);
+    _loadExtras();
     _webController = ctrl;
 
     // 应用系统设置
@@ -1477,7 +1558,79 @@ $content
         if (idx != _tocActive.value) _tocActive.value = idx;
         break;
       case 'tts': // 离线朗读状态变化（绿豆 TTS）
-        _ttsState.value = LvdouTtsState.fromMap(data);
+        final st = LvdouTtsState.fromMap(data);
+        if (st.status == 'done') {
+          NativeReaderBridge.stopTtsAudio();
+          _ttsState.value = const LvdouTtsState();
+          if (_ttsSleepMinutes == -1) {
+            _setTtsSleepTimer(0);
+            if (mounted) _snack('本篇朗读完毕，已自动停止');
+          }
+        } else {
+          _ttsState.value = st;
+          if (st.isPaused) {
+            NativeReaderBridge.updateTtsMeta(
+              title: widget.title,
+              subtitle: st.preview,
+              playing: false,
+            );
+          }
+        }
+        break;
+      case 'tts_pcm': // 绿豆 TTS 合成的 PCM16 音频，交由原生 AudioTrack 后台播放
+        final b64 = data['b64']?.toString() ?? '';
+        final uid = (data['id'] as num?)?.toInt() ?? 0;
+        final sr = (data['sr'] as num?)?.toInt() ?? 24000;
+        final preview = data['p']?.toString() ?? '';
+        if (b64.isNotEmpty) {
+          try {
+            final pcm = base64Decode(b64);
+            NativeReaderBridge.playTtsPcm(
+              pcm16: pcm,
+              sampleRate: sr,
+              title: widget.title,
+              subtitle: preview,
+              utteranceId: uid,
+            );
+          } catch (_) {}
+        }
+        break;
+      case 'find': // 页内搜索结果计数
+        final total = (data['total'] as num?)?.toInt() ?? 0;
+        final cur = (data['current'] as num?)?.toInt() ?? 0;
+        if (mounted) {
+          setState(() {
+            _findTotal = total;
+            _findCurrent = cur;
+          });
+        }
+        break;
+      case 'lightbox': // 原生全屏图片灯箱
+        final rawItems = data['items'];
+        final idx = (data['index'] as num?)?.toInt() ?? 0;
+        if (rawItems is List && rawItems.isNotEmpty && mounted) {
+          final imgs = <LightboxImageItem>[
+            for (final it in rawItems)
+              if (it is Map && (it['src']?.toString().isNotEmpty ?? false))
+                LightboxImageItem(
+                  src: it['src'].toString(),
+                  caption: (it['caption'] ?? '').toString(),
+                ),
+          ];
+          if (imgs.isNotEmpty) {
+            Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) =>
+                    ImageLightboxPage(images: imgs, initialIndex: idx),
+              ),
+            );
+          }
+        }
+        break;
+      case 'hl_click': // 点击正文划线高亮 → 编辑/删除批注
+        final id = data['id']?.toString() ?? '';
+        if (id.isNotEmpty) _onHighlightTapped(id);
         break;
     }
   }
@@ -1582,6 +1735,7 @@ $content
         'voice': PreferenceService.getTtsVoice(),
         'speed': PreferenceService.getTtsSpeed(),
         'pitchOffset': PreferenceService.getTtsPitch(),
+        'nativeAudio': NativeReaderBridge.supportsNativeTtsAudio,
         'lexicon': await TtsLexiconStore.loadActiveRuntimeMaps(),
       });
 
@@ -1590,12 +1744,14 @@ $content
     if (c == null) return;
     final st = _ttsState.value;
     if (st.isPlaying) {
+      NativeReaderBridge.pauseTtsAudio();
       try {
         await c.runJavaScript('window.__lvdou && window.__lvdou.pause()');
       } catch (_) {}
       return;
     }
     if (st.isPaused) {
+      NativeReaderBridge.resumeTtsAudio();
       try {
         await c.runJavaScript('window.__lvdou && window.__lvdou.resume()');
       } catch (_) {}
@@ -1636,12 +1792,70 @@ $content
   }
 
   void _ttsStop({bool silent = false}) {
+    NativeReaderBridge.stopTtsAudio();
+    _ttsSleepTicker?.cancel();
+    _ttsSleepEndAt = null;
+    _ttsSleepMinutes = 0;
+    if (mounted) _ttsSleepLabel.value = null;
     try {
       _webController?.runJavaScript('window.__lvdou && window.__lvdou.stop()');
     } catch (_) {}
     if (!silent && mounted) {
       _ttsState.value = const LvdouTtsState();
     }
+  }
+
+  Future<void> _ttsStartFromSnippet(String snippet) async {
+    final c = _webController;
+    if (c == null) return;
+    if (_autoScrolling) {
+      _stopAutoScroll();
+      if (mounted) setState(() {});
+    }
+    final baseUrl = await LocalTtsServer.instance.ensureBaseUrl();
+    if (baseUrl == null) {
+      _snack('无法启动本地离线语音服务');
+      return;
+    }
+    try {
+      await c.runJavaScript(
+        'window.__lvdou && window.__lvdou.startFromText(${jsonEncode(baseUrl)}, ${await _ttsConfigJsonAsync()}, ${jsonEncode(snippet)})',
+      );
+      _snack('已从选中段落开始离线朗读');
+    } catch (e) {
+      _snack('启动朗读失败: $e');
+    }
+  }
+
+  void _setTtsSleepTimer(int minutes) {
+    _ttsSleepTicker?.cancel();
+    _ttsSleepMinutes = minutes;
+    if (minutes == 0) {
+      _ttsSleepEndAt = null;
+      _ttsSleepLabel.value = null;
+      return;
+    }
+    if (minutes == -1) {
+      _ttsSleepEndAt = null;
+      _ttsSleepLabel.value = '播完本篇后停止';
+      return;
+    }
+    _ttsSleepEndAt = DateTime.now().add(Duration(minutes: minutes));
+    void tick() {
+      final end = _ttsSleepEndAt;
+      if (end == null) return;
+      final rem = end.difference(DateTime.now());
+      if (rem.inSeconds <= 0) {
+        _ttsStop();
+        if (mounted) _snack('睡眠定时已到，已停止朗读');
+        return;
+      }
+      final mm = rem.inMinutes.toString().padLeft(2, '0');
+      final ss = (rem.inSeconds % 60).toString().padLeft(2, '0');
+      _ttsSleepLabel.value = '$mm:$ss 后停止';
+    }
+    tick();
+    _ttsSleepTicker = Timer.periodic(const Duration(seconds: 1), (_) => tick());
   }
 
   Future<void> _ttsUpdateConfig({String? voice, double? speed, double? pitch}) async {
@@ -1676,6 +1890,8 @@ $content
       builder: (_) => ReadingTtsSheet(
         docTitle: widget.title,
         state: _ttsState,
+        sleepCountdown: _ttsSleepLabel,
+        initialSleepMinutes: _ttsSleepMinutes,
         initialVoice: PreferenceService.getTtsVoice(),
         initialSpeed: PreferenceService.getTtsSpeed(),
         initialPitch: PreferenceService.getTtsPitch(),
@@ -1684,6 +1900,7 @@ $content
         onNext: _ttsNext,
         onStop: _ttsStop,
         onOpenLexicon: _openTtsLexicon,
+        onSetSleepTimer: _setTtsSleepTimer,
         onConfigChanged: _ttsUpdateConfig,
       ),
     );
@@ -1717,6 +1934,419 @@ $content
           shape: BoxShape.circle,
         ),
         child: const Icon(Icons.list_alt, size: 18, color: Colors.white70),
+      ),
+    );
+  }
+
+  // ═══ 阅读增强：划线批注 / 页内查找 / 折叠块 / 相邻条目 / 内链预览 ═══
+
+  Future<void> _loadExtras() async {
+    try {
+      final hl = await DatabaseHelper.getHighlightsForLink(_cleanLink);
+      final adj = await DatabaseHelper.getAdjacentScp(_cleanLink);
+      if (!mounted) return;
+      setState(() {
+        _highlights = hl;
+        _prevScp = adj.prev;
+        _nextScp = adj.next;
+      });
+      await Future<void>.delayed(const Duration(milliseconds: 220));
+      await _syncHighlightsToWebView();
+    } catch (_) {}
+  }
+
+  Future<void> _syncHighlightsToWebView() async {
+    final c = _webController;
+    if (c == null) return;
+    final payload = jsonEncode([
+      for (final h in _highlights)
+        {
+          'id': h.id,
+          'quote': h.quote,
+          'color': h.colorKey,
+          'hasNote': h.note.trim().isNotEmpty,
+        },
+    ]);
+    try {
+      await c.runJavaScript(
+        'window.__readerExt && window.__readerExt.applyHighlights($payload)',
+      );
+    } catch (_) {}
+  }
+
+  Future<void> _openHighlightCreator(String quote) async {
+    if (quote.trim().isEmpty) return;
+    await showAppGlassBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (_) => HighlightEditorSheet(
+        quote: quote,
+        onShareCard: () => _openQuoteCard(quote),
+        onSave: (colorKey, note) async {
+          final now = DateTime.now().millisecondsSinceEpoch;
+          final h = ReadingHighlight(
+            id: 'hl_$now',
+            link: _cleanLink,
+            title: widget.title,
+            quote: quote.trim(),
+            note: note,
+            colorKey: colorKey,
+            createdAt: now,
+            updatedAt: now,
+          );
+          await DatabaseHelper.upsertHighlight(h);
+          final updated = await DatabaseHelper.getHighlightsForLink(_cleanLink);
+          if (!mounted) return;
+          setState(() => _highlights = updated);
+          await _syncHighlightsToWebView();
+          _snack(note.isNotEmpty ? '已保存划线与批注' : '已添加正文划线高亮');
+        },
+      ),
+    );
+  }
+
+  Future<void> _onHighlightTapped(String id) async {
+    ReadingHighlight? target;
+    for (final h in _highlights) {
+      if (h.id == id) {
+        target = h;
+        break;
+      }
+    }
+    if (target == null || !mounted) return;
+    final h = target;
+    await showAppGlassBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (_) => HighlightEditorSheet(
+        quote: h.quote,
+        initialColorKey: h.colorKey,
+        initialNote: h.note,
+        isEditing: true,
+        onShareCard: () => _openQuoteCard(h.quote),
+        onDelete: () async {
+          await DatabaseHelper.deleteHighlight(h.id);
+          final updated = await DatabaseHelper.getHighlightsForLink(_cleanLink);
+          if (!mounted) return;
+          setState(() => _highlights = updated);
+          await _syncHighlightsToWebView();
+          _snack('已删除划线');
+        },
+        onSave: (colorKey, note) async {
+          await DatabaseHelper.upsertHighlight(h.copyWith(
+            colorKey: colorKey,
+            note: note,
+            updatedAt: DateTime.now().millisecondsSinceEpoch,
+          ));
+          final updated = await DatabaseHelper.getHighlightsForLink(_cleanLink);
+          if (!mounted) return;
+          setState(() => _highlights = updated);
+          await _syncHighlightsToWebView();
+          _snack('已更新划线批注');
+        },
+      ),
+    );
+  }
+
+  Future<void> _showArticleHighlights() async {
+    await showAppGlassBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (_) => ArticleHighlightsSheet(
+        highlights: _highlights,
+        onJump: (h) {
+          _webController?.runJavaScript(
+            'window.__readerExt && window.__readerExt.jumpHighlight(${jsonEncode(h.id)})',
+          );
+        },
+        onEdit: (h) => _onHighlightTapped(h.id),
+        onDelete: (h) async {
+          await DatabaseHelper.deleteHighlight(h.id);
+          final updated = await DatabaseHelper.getHighlightsForLink(_cleanLink);
+          if (!mounted) return;
+          setState(() => _highlights = updated);
+          await _syncHighlightsToWebView();
+          _snack('已删除划线');
+        },
+        onShareCard: (h) => _openQuoteCard(h.quote),
+      ),
+    );
+  }
+
+  Future<void> _openQuoteCard(String quote) async {
+    if (quote.trim().isEmpty || !mounted) return;
+    await showAppGlassBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (_) => QuoteCardSheet(
+        quote: quote,
+        sourceTitle: widget.title,
+        sourceLink: _cleanLink,
+      ),
+    );
+  }
+
+  void _toggleFindBar() {
+    setState(() {
+      _findOpen = !_findOpen;
+      if (!_findOpen) {
+        _findCtrl.clear();
+        _findCurrent = 0;
+        _findTotal = 0;
+        _webController?.runJavaScript(
+          'window.__readerExt && window.__readerExt.findClear()',
+        );
+      }
+    });
+  }
+
+  void _runFindInPage(String q) {
+    _webController?.runJavaScript(
+      'window.__readerExt && window.__readerExt.find(${jsonEncode(q)})',
+    );
+  }
+
+  Future<void> _toggleAllCollapsibles() async {
+    final next = !_allExpanded;
+    setState(() => _allExpanded = next);
+    try {
+      final res = await _webController?.runJavaScriptReturningResult(
+        'window.__readerExt ? window.__readerExt.toggleAllCollapsibles(${next ? 'true' : 'false'}) : 0',
+      );
+      final count = int.tryParse(res?.toString() ?? '0') ?? 0;
+      if (count == 0) {
+        _snack('本文没有可展开的折叠块');
+      } else {
+        _snack(next ? '已展开全部 $count 个折叠块' : '已收起全部 $count 个折叠块');
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _showInternalLinkPreview(String targetLink, String targetTitle) async {
+    final clean = targetLink.replaceFirst(RegExp(r'^/+'), '');
+    final cached = await DatabaseHelper.getCachedPage(clean);
+    String snippet = '';
+    if (cached?.detail != null && cached!.detail!.isNotEmpty) {
+      final plain = ArticleText.extract(cached.detail!).replaceAll(RegExp(r'\s+'), ' ').trim();
+      snippet = plain.length > 160 ? '${plain.substring(0, 160)}…' : plain;
+    }
+    if (!mounted) return;
+    final cs = Theme.of(context).colorScheme;
+    await showAppGlassBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(Icons.link_rounded, size: 18, color: cs.primary),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      targetTitle.isEmpty ? clean : targetTitle,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w700,
+                        color: cs.onSurface,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Row(
+                children: [
+                  Text(
+                    '/$clean',
+                    style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+                  ),
+                  const SizedBox(width: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: (cached != null ? Colors.green : cs.primary)
+                          .withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      cached != null ? '已离线缓存' : '点击在线加载',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: cached != null ? Colors.green : cs.primary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              if (snippet.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Text(
+                  snippet,
+                  maxLines: 4,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    height: 1.5,
+                    color: cs.onSurfaceVariant,
+                  ),
+                ),
+              ],
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () async {
+                        await DatabaseHelper.addRecord(clean, targetTitle, 1);
+                        if (!ctx.mounted) return;
+                        Navigator.pop(ctx);
+                        _snack('已将「$targetTitle」加入稍后再看');
+                      },
+                      icon: const Icon(Icons.bookmark_add_outlined, size: 17),
+                      label: const Text('稍后再看'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: FilledButton.icon(
+                      onPressed: () {
+                        Navigator.pop(ctx);
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => DetailPage(
+                              link: targetLink,
+                              title: targetTitle,
+                            ),
+                          ),
+                        );
+                      },
+                      icon: const Icon(Icons.menu_book_rounded, size: 17),
+                      label: const Text('立即阅读'),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _openAdjacentScp(ScpItemModel item) {
+    Navigator.pushReplacement(
+      context,
+      MaterialPageRoute(
+        builder: (_) => DetailPage(
+          link: item.link,
+          title: item.title,
+          scpType: item.scpType,
+        ),
+      ),
+    );
+  }
+
+  String _readingRemainingText() {
+    if (_readingPct < 0 || _wordCount < 150) return '$_readingPct%';
+    final totalMins = (_wordCount / 380).ceil().clamp(1, 999);
+    final rem = (((100 - _readingPct) / 100.0) * totalMins).ceil();
+    if (_readingPct >= 98 || rem <= 0) return '$_readingPct% · 即将读完';
+    return '$_readingPct% · 约剩 $rem 分钟';
+  }
+
+  Widget _buildFindOverlay(BuildContext context, _ReadingPalette pal) {
+    final cs = Theme.of(context).colorScheme;
+    final topPad = MediaQuery.of(context).padding.top +
+        (PreferenceService.getFullScreen() ? 8 : kToolbarHeight + 8);
+    return Positioned(
+      top: topPad,
+      left: 12,
+      right: 12,
+      child: Material(
+        elevation: 6,
+        borderRadius: BorderRadius.circular(14),
+        color: pal.isDarkTheme ? const Color(0xFF22242C) : cs.surface,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: pal.borderColor),
+          ),
+          child: Row(
+            children: [
+              Icon(Icons.search_rounded, size: 18, color: pal.fgColor.withValues(alpha: 0.7)),
+              const SizedBox(width: 8),
+              Expanded(
+                child: TextField(
+                  controller: _findCtrl,
+                  autofocus: true,
+                  style: TextStyle(fontSize: 14, color: pal.fgColor),
+                  decoration: InputDecoration(
+                    hintText: '页内查找关键词…',
+                    hintStyle: TextStyle(color: pal.fgColor.withValues(alpha: 0.45)),
+                    border: InputBorder.none,
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(vertical: 6),
+                  ),
+                  onChanged: _runFindInPage,
+                  onSubmitted: (_) => _webController?.runJavaScript(
+                    'window.__readerExt && window.__readerExt.findNext()',
+                  ),
+                ),
+              ),
+              if (_findCtrl.text.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  child: Text(
+                    _findTotal > 0 ? '$_findCurrent/$_findTotal' : '0/0',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: pal.fgColor.withValues(alpha: 0.65),
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ),
+              IconButton(
+                tooltip: '上一个',
+                visualDensity: VisualDensity.compact,
+                icon: Icon(Icons.keyboard_arrow_up_rounded, color: pal.fgColor),
+                onPressed: _findTotal > 0
+                    ? () => _webController?.runJavaScript(
+                        'window.__readerExt && window.__readerExt.findPrev()')
+                    : null,
+              ),
+              IconButton(
+                tooltip: '下一个',
+                visualDensity: VisualDensity.compact,
+                icon: Icon(Icons.keyboard_arrow_down_rounded, color: pal.fgColor),
+                onPressed: _findTotal > 0
+                    ? () => _webController?.runJavaScript(
+                        'window.__readerExt && window.__readerExt.findNext()')
+                    : null,
+              ),
+              IconButton(
+                tooltip: '关闭查找',
+                visualDensity: VisualDensity.compact,
+                icon: Icon(Icons.close_rounded, size: 18, color: pal.fgColor),
+                onPressed: _toggleFindBar,
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -1894,6 +2524,8 @@ $content
     final hasAiFeat = feats.contains('translate') || feats.contains('explain');
     return [
       const SelectionAction('copy', '复制', Icons.copy_rounded),
+      const SelectionAction('highlight', '划线批注', Icons.border_color_rounded,
+          shortLabel: '划线'),
       const SelectionAction('favorite', '自由收藏', Icons.bookmark_add_outlined,
           shortLabel: '收藏'),
       if (feats.contains('translate'))
@@ -1919,6 +2551,8 @@ $content
         .replaceAll(RegExp(r'\s+'), ' ');
     final short = q.length <= 12 ? q : '${q.substring(0, 12)}…';
     return [
+      const SelectionAction('tts_here', '从此处开始朗读', Icons.play_circle_outline_rounded, highlight: true),
+      const SelectionAction('quote_card', '生成金句分享卡片', Icons.style_outlined),
       const SelectionAction('copy_quote', '带出处引用复制', Icons.format_quote_rounded),
       if (hasAiFeat && AiSettingsStore.available(ai))
         const SelectionAction('ai_ask', '针对选段向 AI 提问',
@@ -1938,6 +2572,12 @@ $content
       case 'copy':
         await Clipboard.setData(ClipboardData(text: text));
         _snack('已复制选段');
+      case 'highlight':
+        await _openHighlightCreator(text);
+      case 'tts_here':
+        await _ttsStartFromSnippet(text);
+      case 'quote_card':
+        await _openQuoteCard(text);
       case 'copy_quote':
         await Clipboard.setData(
             ClipboardData(text: '「${text.trim()}」\n—— ${widget.title}'));
@@ -2084,6 +2724,18 @@ $content
             tooltip: '更多操作',
             onSelected: (v) {
               switch (v) {
+                case 'find': _toggleFindBar(); break;
+                case 'toggle_fold': _toggleAllCollapsibles(); break;
+                case 'highlights': _showArticleHighlights(); break;
+                case 'reading_list':
+                  showAddToReadingListSheet(context, link: _cleanLink, title: widget.title);
+                  break;
+                case 'prev_scp':
+                  if (_prevScp != null) _openAdjacentScp(_prevScp!);
+                  break;
+                case 'next_scp':
+                  if (_nextScp != null) _openAdjacentScp(_nextScp!);
+                  break;
                 case 'like': _toggleLike(); break;
                 case 'later': _toggleLater(); break;
                 case 'refresh':
@@ -2096,6 +2748,26 @@ $content
               }
             },
             entries: [
+              const AppGlassMenuEntry('find', '页内查找', icon: Icons.search_rounded),
+              AppGlassMenuEntry(
+                'toggle_fold',
+                _allExpanded ? '收起全部折叠块' : '展开全部折叠块',
+                icon: _allExpanded ? Icons.unfold_less_rounded : Icons.unfold_more_rounded,
+              ),
+              AppGlassMenuEntry(
+                'highlights',
+                _highlights.isEmpty ? '划线与批注' : '划线与批注 (${_highlights.length})',
+                icon: Icons.border_color_outlined,
+              ),
+              const AppGlassMenuEntry('reading_list', '加入自定义书单',
+                  icon: Icons.folder_special_outlined),
+              if (_prevScp != null)
+                AppGlassMenuEntry('prev_scp', '上一篇 · ${_prevScp!.title}',
+                    icon: Icons.chevron_left_rounded),
+              if (_nextScp != null)
+                AppGlassMenuEntry('next_scp', '下一篇 · ${_nextScp!.title}',
+                    icon: Icons.chevron_right_rounded),
+              const AppGlassMenuEntry.divider(),
               AppGlassMenuEntry('like', _isLiked ? '取消收藏' : '收藏',
                   icon: _isLiked ? Icons.favorite : Icons.favorite_border),
               AppGlassMenuEntry('later', _isInLater ? '移出待读' : '加入待读',
@@ -2176,7 +2848,7 @@ $content
                                 borderRadius: BorderRadius.circular(999),
                               ),
                               child: Text(
-                                '$_readingPct%',
+                                _readingRemainingText(),
                                 style: const TextStyle(
                                   fontSize: 11,
                                   color: Colors.white,
@@ -2199,6 +2871,7 @@ $content
                           right: 56,
                           child: _buildTocBtn(),
                         ),
+                      if (_findOpen) _buildFindOverlay(context, pal),
                     ])),
                       if (context.supportsSplitToc && _tocSidebarOpen && _toc.length >= 2) ...[
                         VerticalDivider(width: 0.5, thickness: 0.5, color: pal.borderColor),

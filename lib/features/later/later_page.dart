@@ -3,7 +3,9 @@ import '../../core/constants.dart';
 import 'like_list_page.dart';
 import 'record_list_page.dart';
 import 'read_list_page.dart';
+import '../../core/services/database_helper.dart';
 import '../../core/theme/liquid_glass.dart';
+import '../detail/batch_cache_dialog.dart';
 
 /// 待读页 — 4 个短标签均分布局，避免右侧空白
 class LaterPage extends StatefulWidget {
@@ -37,6 +39,30 @@ class _LaterPageState extends State<LaterPage>
       extendBodyBehindAppBar: glass,
       appBar: AppGlassAppBar(
         title: const Text('待读'),
+        actions: [
+          AppGlassIconButton(
+            icon: const Icon(Icons.cloud_download_outlined, size: 20),
+            tooltip: '批量离线缓存待读队列',
+            onPressed: () async {
+              final recs = await DatabaseHelper.getRecords(SCPConstants.laterType);
+              if (!context.mounted) return;
+              if (recs.isEmpty) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('待读列表为空，暂无需缓存的文档'),
+                    behavior: SnackBarBehavior.floating,
+                  ),
+                );
+                return;
+              }
+              await showBatchCacheDialog(
+                context,
+                listName: '稍后再看',
+                items: [for (final r in recs) (link: r.link, title: r.title)],
+              );
+            },
+          ),
+        ],
         bottom: AppGlassTabBar(
           controller: _tabController,
           isScrollable: false,

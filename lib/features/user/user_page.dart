@@ -6,6 +6,9 @@ import 'about_page.dart';
 import 'draft_list_page.dart';
 import 'backup_page.dart';
 import 'favorite_list_page.dart';
+import 'highlights_list_page.dart';
+import 'reading_lists_page.dart';
+import 'reading_stats_page.dart';
 import 'download_page.dart';
 import '../later/later_page.dart';
 import '../../core/theme/app_motion.dart';
@@ -446,6 +449,27 @@ class _UserPageState extends State<UserPage>
               Navigator.push(
                 context,
                 MaterialPageRoute(builder: (_) => const DraftListPage()),
+              );
+            }),
+            _buildMenuItem(Icons.folder_special_outlined, '自定义书单', () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                    builder: (_) => const ReadingListsPage()),
+              );
+            }),
+            _buildMenuItem(Icons.border_color_outlined, '划线与批注', () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                    builder: (_) => const HighlightsListPage()),
+              );
+            }),
+            _buildMenuItem(Icons.bar_chart_rounded, '阅读统计', () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                    builder: (_) => const ReadingStatsPage()),
               );
             }),
             _buildMenuItem(Icons.bookmarks_outlined, '自由收藏', () {
