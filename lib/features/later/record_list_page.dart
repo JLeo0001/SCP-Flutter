@@ -74,7 +74,7 @@ class _RecordListPageState extends State<RecordListPage> {
     );
     if (confirm != true) return;
     for (final link in _selectedLinks) {
-      await DatabaseHelper.removeRecord(link);
+      await DatabaseHelper.removeRecord(link, listType: widget.viewListType);
     }
     setState(() { _selectMode = false; _selectedLinks.clear(); });
     _loadRecords();
@@ -191,7 +191,7 @@ class _RecordListPageState extends State<RecordListPage> {
                     child: const Icon(Icons.delete, color: Colors.white),
                   ),
                   onDismissed: (_) async {
-                    await DatabaseHelper.removeRecord(record.link);
+                    await DatabaseHelper.removeRecord(record.link, listType: widget.viewListType);
                     _loadRecords();
                   },
                   child: AppGlassListTile(

@@ -2513,7 +2513,7 @@ $content
   Future<void> _toggleLater() async {
     if (!_laterChecked) await _checkLaterStatus();
     if (_isInLater) {
-      await DatabaseHelper.removeRecord(_cleanLink);
+      await DatabaseHelper.removeRecord(_cleanLink, listType: SCPConstants.laterType);
       _isInLater = false;
       _snack('已移出待读列表');
     } else {

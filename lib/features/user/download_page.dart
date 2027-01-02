@@ -11,7 +11,7 @@ import '../../core/services/update_service.dart';
 import '../../core/services/category_map.dart' show typeNames;
 import '../../core/theme/liquid_glass.dart';
 
-/// 下载/数据管理页 — 离线内容库管理
+/// 下载/数据管理页 — 离线内容库与本地数据库管理
 class DownloadPage extends StatefulWidget {
   const DownloadPage({super.key});
 
@@ -31,16 +31,23 @@ class _DownloadPageState extends State<DownloadPage> {
   bool _offlineLoaded = false;
   int? _offlinePages;
   int? _offlineSize;
+  DateTime? _offlineBuildTime;
   String _offlineMsg = '';
   double _downloadProgress = 0;
   bool _isDownloading = false;
+  bool _resolvingRelease = false;
   bool _cancelDownload = false;
+
+  // 运行时页面缓存与数据库维护
+  int _pageCacheCount = 0;
+  int _pageCacheBytes = 0;
+  int _dataDbBytes = 0;
+  bool _optimizingDb = false;
+
+  // 图片缓存
   bool _imgCacheEnabled = true;
   int _imgCacheMaxMb = 300;
   ImageCacheStats _imgStats = const ImageCacheStats(fileCount: 0, totalBytes: 0);
-
-  String get _releaseUrl =>
-      'https://github.com/JLeo0001/SCP-Flutter/releases/latest/download/offline_content.db';
 
   @override
   void initState() {
@@ -54,11 +61,15 @@ class _DownloadPageState extends State<DownloadPage> {
       final total = await DatabaseHelper.getTotalEntryCount();
       final types = await DatabaseHelper.getDistinctTypeCount();
       final stats = await DatabaseHelper.getCatalogStats();
+      final cacheStats = await DatabaseHelper.getPageCacheStats();
       if (mounted) {
         setState(() {
           _totalEntries = total;
           _typeCount = types;
           _stats = stats;
+          _pageCacheCount = cacheStats.pageCount;
+          _pageCacheBytes = cacheStats.cacheBytes;
+          _dataDbBytes = cacheStats.dataDbBytes;
           _loadingStats = false;
         });
       }
@@ -71,12 +82,14 @@ class _DownloadPageState extends State<DownloadPage> {
     final loaded = OfflineContentDb.isLoaded;
     final pages = OfflineContentDb.totalPages;
     final size = await OfflineContentDb.dbFileSize;
+    final buildTime = OfflineContentDb.buildTime;
     final imgStats = await ImageCacheService.instance.getStats();
     if (mounted) {
       setState(() {
         _offlineLoaded = loaded;
         _offlinePages = pages;
         _offlineSize = size;
+        _offlineBuildTime = buildTime;
         _imgCacheEnabled = PreferenceService.getImageCacheEnabled();
         _imgCacheMaxMb = PreferenceService.getImageCacheMaxMb();
         _imgStats = imgStats;
@@ -85,7 +98,10 @@ class _DownloadPageState extends State<DownloadPage> {
   }
 
   Future<void> _syncCatalog() async {
-    setState(() { _syncing = true; _syncResult = ''; });
+    setState(() {
+      _syncing = true;
+      _syncResult = '';
+    });
     try {
       final added = await _backend.syncFullCatalog();
       if (mounted) {
@@ -130,7 +146,10 @@ class _DownloadPageState extends State<DownloadPage> {
                   color: selected ? Theme.of(ctx).colorScheme.primary : null,
                 ),
                 title: Text(s.name, style: const TextStyle(fontSize: 14)),
-                subtitle: Text(s.displayUrl, style: const TextStyle(fontSize: 11.5)),
+                subtitle: Text(
+                  s.displayUrl,
+                  style: const TextStyle(fontSize: 11.5),
+                ),
                 onTap: () => Navigator.pop(ctx, s),
               );
             }).toList(),
@@ -150,47 +169,139 @@ class _DownloadPageState extends State<DownloadPage> {
     }
   }
 
+  /// 动态解析仓库中最新的离线库 Release 资产，并弹窗确认（支持自定义直链）
   Future<void> _downloadOfflineDb() async {
     final source = UpdateService.instance.selectedSource;
-    final confirm = await showDialog<bool>(
+    setState(() {
+      _resolvingRelease = true;
+      _offlineMsg = '正在检索最新离线数据库版本...';
+    });
+
+    late final OfflineReleaseAsset asset;
+    try {
+      asset = await OfflineContentDb.resolveLatestReleaseAsset(source);
+    } finally {
+      if (mounted) setState(() => _resolvingRelease = false);
+    }
+    if (!mounted) return;
+
+    final resolvedUrl = asset.resolvedUrl(source);
+    final sizeText = asset.sizeBytes != null && asset.sizeBytes! > 0
+        ? _formatSize(asset.sizeBytes!)
+        : '未知（连接后获取）';
+    final pubText = asset.publishedAt != null
+        ? _formatDate(asset.publishedAt!.toLocal())
+        : '';
+
+    final action = await showDialog<String>(
       context: context,
       builder: (ctx) => AppGlassAlertDialog(
         title: const Text('下载离线数据库'),
         content: Text(
-          '将使用当前已选下载源「${source.name}」下载预构建的离线文档数据库。\n\n'
-          '下载源: ${source.displayUrl}\n'
-          '文件大小: ~1GB（含所有SCP条目、故事的完整内容）\n'
-          '下载过程中流式写入磁盘，支持随时取消。\n\n'
-          '继续下载？',
+          '已定位离线库发布版本：\n'
+          '• 版本标签: ${asset.tagName}${asset.isFallback ? "（默认通道）" : ""}\n'
+          '• 目标文件: ${asset.assetName}\n'
+          '• 文件大小: $sizeText\n'
+          '${pubText.isNotEmpty ? "• 发布时间: $pubText\n" : ""}'
+          '• 下载源: ${source.name} (${source.displayUrl})\n\n'
+          '下载过程中流式写入磁盘并校验 SQLite 头部，支持随时取消。',
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
           TextButton(
-            onPressed: () async {
-              Navigator.pop(ctx, false);
-              await _pickDownloadSource();
-            },
+            onPressed: () => Navigator.pop(ctx, 'cancel'),
+            child: const Text('取消'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, 'custom'),
+            child: const Text('自定义链接'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, 'source'),
             child: const Text('切换源'),
           ),
-          AppGlassFilledButton(label: '开始下载', height: 40, onPressed: () => Navigator.pop(ctx, true)),
+          AppGlassFilledButton(
+            label: '开始下载',
+            height: 40,
+            onPressed: () => Navigator.pop(ctx, 'start'),
+          ),
         ],
       ),
     );
-    if (confirm != true || !mounted) return;
 
+    if (!mounted || action == null || action == 'cancel') {
+      if (mounted) setState(() => _offlineMsg = '');
+      return;
+    }
+    if (action == 'source') {
+      await _pickDownloadSource();
+      if (mounted) setState(() => _offlineMsg = '');
+      return;
+    }
+
+    String targetUrl = resolvedUrl;
+    if (action == 'custom') {
+      final custom = await _promptCustomUrl(asset.rawDownloadUrl);
+      if (custom == null || custom.isEmpty) {
+        if (mounted) setState(() => _offlineMsg = '');
+        return;
+      }
+      targetUrl = custom;
+    }
+
+    await _startDownloadUrl(targetUrl, sourceLabel: source.name);
+  }
+
+  Future<String?> _promptCustomUrl(String initialUrl) async {
+    final ctrl = TextEditingController(text: initialUrl);
+    final res = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AppGlassAlertDialog(
+        title: const Text('自定义离线库直链'),
+        content: TextField(
+          controller: ctrl,
+          decoration: const InputDecoration(
+            hintText: 'https://.../offline_content.db',
+            border: OutlineInputBorder(),
+            isDense: true,
+          ),
+          maxLines: 2,
+          style: const TextStyle(fontSize: 13),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('取消'),
+          ),
+          AppGlassFilledButton(
+            label: '下载',
+            height: 40,
+            onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
+          ),
+        ],
+      ),
+    );
+    ctrl.dispose();
+    return res;
+  }
+
+  Future<void> _startDownloadUrl(
+    String url, {
+    required String sourceLabel,
+  }) async {
     _cancelDownload = false;
     setState(() {
       _isDownloading = true;
       _downloadProgress = 0;
-      _offlineMsg = '正在连接 ${source.name}...';
+      _offlineMsg = '正在连接 $sourceLabel...';
     });
 
     String? downloadError;
     int lastUiMs = 0;
+    int lastBytes = 0;
+    final startMs = DateTime.now().millisecondsSinceEpoch;
     try {
       final docDir = await getApplicationDocumentsDirectory();
       final destPath = '${docDir.path}/offline_content.db';
-      final url = source.apply(_releaseUrl);
 
       final path = await OfflineContentDb.download(
         url: url,
@@ -199,15 +310,22 @@ class _DownloadPageState extends State<DownloadPage> {
         onError: (err) => downloadError = err,
         onProgress: (received, total) {
           final now = DateTime.now().millisecondsSinceEpoch;
-          if (now - lastUiMs < 180 && (total <= 0 || received < total)) return;
+          if (now - lastUiMs < 220 && (total <= 0 || received < total)) return;
+          final dtMs = (now - (lastUiMs == 0 ? startMs : lastUiMs)).clamp(1, 60000);
+          final speedBps = ((received - lastBytes) * 1000 / dtMs).round();
           lastUiMs = now;
+          lastBytes = received;
           if (mounted) {
             setState(() {
-              _downloadProgress = total > 0 ? (received / total).clamp(0.0, 1.0) : 0;
-              final pct = total > 0 ? ' (${(_downloadProgress * 100).toStringAsFixed(1)}%)' : '';
+              _downloadProgress =
+                  total > 0 ? (received / total).clamp(0.0, 1.0) : 0;
+              final pct = total > 0
+                  ? ' (${(_downloadProgress * 100).toStringAsFixed(1)}%)'
+                  : '';
+              final spd = speedBps > 0 ? ' · ${_formatSize(speedBps)}/s' : '';
               _offlineMsg = total > 0
-                  ? '下载中 ${_formatSize(received)} / ${_formatSize(total)}$pct'
-                  : '下载中 ${_formatSize(received)}...';
+                  ? '下载中 ${_formatSize(received)} / ${_formatSize(total)}$pct$spd'
+                  : '下载中 ${_formatSize(received)}$spd';
             });
           }
         },
@@ -223,6 +341,7 @@ class _DownloadPageState extends State<DownloadPage> {
             _offlineLoaded = true;
             _offlinePages = OfflineContentDb.totalPages;
             _offlineSize = size;
+            _offlineBuildTime = OfflineContentDb.buildTime;
           });
         }
       } else if (mounted) {
@@ -266,6 +385,7 @@ class _DownloadPageState extends State<DownloadPage> {
       final docDir = await getApplicationDocumentsDirectory();
       final destPath = '${docDir.path}/offline_content.db';
 
+      await OfflineContentDb.close();
       final destFile = File(destPath);
       if (await destFile.exists()) {
         await destFile.delete();
@@ -280,6 +400,7 @@ class _DownloadPageState extends State<DownloadPage> {
             _offlineLoaded = true;
             _offlinePages = OfflineContentDb.totalPages;
             _offlineSize = size;
+            _offlineBuildTime = OfflineContentDb.buildTime;
             _offlineMsg = '✅ 已加载: $filePath';
           });
         }
@@ -293,10 +414,48 @@ class _DownloadPageState extends State<DownloadPage> {
     }
   }
 
+  Future<void> _clearPageCache() async {
+    setState(() => _optimizingDb = true);
+    try {
+      await DatabaseHelper.clearPageCache();
+      await _loadStats();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('已清理运行时页面缓存并压缩数据库')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _optimizingDb = false);
+    }
+  }
+
+  Future<void> _optimizeDatabases() async {
+    setState(() => _optimizingDb = true);
+    try {
+      await DatabaseHelper.optimizeDatabases();
+      await _loadStats();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('已完成数据库索引优化与碎片整理')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _optimizingDb = false);
+    }
+  }
+
   String _formatSize(int bytes) {
     if (bytes < 1024) return '$bytes B';
     if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
-    return '${(bytes / 1024 / 1024).toStringAsFixed(1)} MB';
+    if (bytes < 1024 * 1024 * 1024) {
+      return '${(bytes / 1024 / 1024).toStringAsFixed(1)} MB';
+    }
+    return '${(bytes / 1024 / 1024 / 1024).toStringAsFixed(2)} GB';
+  }
+
+  String _formatDate(DateTime dt) {
+    String pad(int n) => n.toString().padLeft(2, '0');
+    return '${dt.year}-${pad(dt.month)}-${pad(dt.day)} ${pad(dt.hour)}:${pad(dt.minute)}';
   }
 
   @override
@@ -310,50 +469,94 @@ class _DownloadPageState extends State<DownloadPage> {
         children: [
           // ═══ 离线内容库 ═══
           GlassCard(
-            color: _offlineLoaded ? cs.primaryContainer.withValues(alpha: 0.3) : null,
+            color: _offlineLoaded
+                ? cs.primaryContainer.withValues(alpha: 0.3)
+                : null,
             child: Padding(
               padding: const EdgeInsets.all(16),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(children: [
-                    Icon(_offlineLoaded ? Icons.cloud_done : Icons.cloud_download,
-                        size: 20, color: _offlineLoaded ? Colors.green : cs.primary),
-                    const SizedBox(width: 8),
-                    Text('离线文档数据库',
-                        style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold,
-                            color: _offlineLoaded ? Colors.green.shade700 : null)),
-                    if (_offlineLoaded)
-                      Container(margin: const EdgeInsets.only(left: 8),
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                        decoration: BoxDecoration(color: Colors.green.shade100, borderRadius: BorderRadius.circular(4)),
-                        child: Text('已加载', style: TextStyle(fontSize: 10, color: Colors.green.shade800))),
-                  ]),
+                  Row(
+                    children: [
+                      Icon(
+                        _offlineLoaded ? Icons.cloud_done : Icons.cloud_download,
+                        size: 20,
+                        color: _offlineLoaded ? Colors.green : cs.primary,
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        '离线文档数据库',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                          color: _offlineLoaded ? Colors.green.shade700 : null,
+                        ),
+                      ),
+                      if (_offlineLoaded)
+                        Container(
+                          margin: const EdgeInsets.only(left: 8),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.green.shade100,
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                          child: Text(
+                            '已加载',
+                            style: TextStyle(
+                              fontSize: 10,
+                              color: Colors.green.shade800,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
                   const SizedBox(height: 8),
                   const Text(
                     '离线数据库包含所有SCP条目、故事的完整HTML内容，\n'
                     'gzip压缩存储，支持 FTS5 全文搜索。\n'
-                    '加载后阅读和搜索完全无需网络。',
+                    '自动匹配仓库最新离线库 Release 资产，不再受 APK 版本覆盖影响。',
                     style: TextStyle(fontSize: 13, height: 1.4),
                   ),
                   if (_offlineLoaded) ...[
                     const SizedBox(height: 12),
                     Text('页面总数: $_offlinePages 页', style: const TextStyle(fontSize: 12)),
                     if (_offlineSize != null)
-                      Text('文件大小: ${_formatSize(_offlineSize!)}', style: const TextStyle(fontSize: 12)),
+                      Text(
+                        '文件大小: ${_formatSize(_offlineSize!)}',
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                    if (_offlineBuildTime != null)
+                      Text(
+                        '构建时间: ${_formatDate(_offlineBuildTime!.toLocal())}',
+                        style: const TextStyle(fontSize: 12),
+                      ),
                     if (OfflineContentDb.typeCounts != null)
-                      ...OfflineContentDb.typeCounts!.entries.map((e) =>
-                        Text('  ${typeNames[e.key] ?? "类型${e.key}"}: ${e.value} 页',
-                            style: TextStyle(fontSize: 11, color: cs.onSurface.withValues(alpha: 0.5)))),
+                      ...OfflineContentDb.typeCounts!.entries.map(
+                        (e) => Text(
+                          '  ${typeNames[e.key] ?? "类型${e.key}"}: ${e.value} 页',
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: cs.onSurface.withValues(alpha: 0.5),
+                          ),
+                        ),
+                      ),
                   ],
                   const SizedBox(height: 16),
                   // ═══ 优先离线开关 ═══
                   AppGlassSwitchTile(
                     dense: true,
                     title: const Text('联网时优先使用离线数据', style: TextStyle(fontSize: 14)),
-                    subtitle: Text('开启后阅读文档优先加载离线内容，省流量加速',
-                        style: TextStyle(fontSize: 11,
-                            color: cs.onSurface.withValues(alpha: 0.5))),
+                    subtitle: Text(
+                      '开启后阅读文档优先加载离线内容，省流量加速',
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: cs.onSurface.withValues(alpha: 0.5),
+                      ),
+                    ),
                     value: PreferenceService.getPreferOffline(),
                     onChanged: (v) {
                       PreferenceService.setPreferOffline(v);
@@ -366,55 +569,86 @@ class _DownloadPageState extends State<DownloadPage> {
                     leading: Icon(Icons.dns_outlined, size: 18, color: cs.primary),
                     title: Text(
                       '当前下载源：${UpdateService.instance.selectedSource.name}',
-                      style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500),
+                      style: const TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w500,
+                      ),
                     ),
                     subtitle: Text(
                       UpdateService.instance.selectedSource.displayUrl,
-                      style: TextStyle(fontSize: 11.5, color: cs.onSurface.withValues(alpha: 0.55)),
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: cs.onSurface.withValues(alpha: 0.55),
+                      ),
                     ),
                     trailing: TextButton(
-                      onPressed: _isDownloading ? null : _pickDownloadSource,
+                      onPressed:
+                          (_isDownloading || _resolvingRelease) ? null : _pickDownloadSource,
                       child: const Text('切换'),
                     ),
                   ),
                   const SizedBox(height: 8),
                   if (_isDownloading)
-                    Column(children: [
-                      AppGlassLinearProgressIndicator(
-                        value: _downloadProgress > 0 ? _downloadProgress : null,
-                      ),
-                      const SizedBox(height: 8),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(_offlineMsg, style: const TextStyle(fontSize: 13)),
-                          ),
-                          TextButton(
-                            onPressed: () => setState(() => _cancelDownload = true),
-                            child: const Text('取消'),
-                          ),
-                        ],
-                      ),
-                    ])
+                    Column(
+                      children: [
+                        AppGlassLinearProgressIndicator(
+                          value: _downloadProgress > 0 ? _downloadProgress : null,
+                        ),
+                        const SizedBox(height: 8),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                _offlineMsg,
+                                style: const TextStyle(fontSize: 13),
+                              ),
+                            ),
+                            TextButton(
+                              onPressed: () =>
+                                  setState(() => _cancelDownload = true),
+                              child: const Text('取消'),
+                            ),
+                          ],
+                        ),
+                      ],
+                    )
                   else ...[
-                    Row(children: [
-                      Expanded(child: AppGlassFilledButton(
-                        label: _offlineLoaded ? '更新离线库' : '下载离线库',
-                        icon: Icons.download,
-                        onPressed: _downloadOfflineDb,
-                      )),
-                      const SizedBox(width: 12),
-                      Expanded(child: AppGlassOutlinedButton(
-                        label: '选择文件',
-                        icon: Icons.folder_open,
-                        onPressed: _importOfflineDb,
-                      )),
-                    ]),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: AppGlassFilledButton(
+                            label: _resolvingRelease
+                                ? '解析版本中...'
+                                : (_offlineLoaded ? '更新离线库' : '下载离线库'),
+                            icon: Icons.download,
+                            onPressed:
+                                _resolvingRelease ? null : _downloadOfflineDb,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: AppGlassOutlinedButton(
+                            label: '选择文件',
+                            icon: Icons.folder_open,
+                            onPressed:
+                                _resolvingRelease ? null : _importOfflineDb,
+                          ),
+                        ),
+                      ],
+                    ),
                     if (_offlineMsg.isNotEmpty) ...[
                       const SizedBox(height: 8),
-                      Text(_offlineMsg, style: TextStyle(fontSize: 12,
-                          color: _offlineMsg.startsWith('✅') ? Colors.green
-                              : _offlineMsg.startsWith('❌') ? Colors.red : cs.onSurface)),
+                      Text(
+                        _offlineMsg,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: _offlineMsg.startsWith('✅')
+                              ? Colors.green
+                              : _offlineMsg.startsWith('❌')
+                                  ? Colors.red
+                                  : cs.onSurface,
+                        ),
+                      ),
                     ],
                   ],
                 ],
@@ -423,43 +657,144 @@ class _DownloadPageState extends State<DownloadPage> {
           ),
           const SizedBox(height: 16),
 
-          // ═══ 目录更新 ═══
-          GlassCard(child: Padding(padding: const EdgeInsets.all(16), child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(children: [
-                Icon(Icons.storage, size: 20, color: cs.primary),
-                const SizedBox(width: 8),
-                const Text('SCP目录数据库', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-              ]),
-              const SizedBox(height: 8),
-              const Text('从 Wikidot 官网同步最新 SCP 目录。',
-                  style: TextStyle(fontSize: 13, color: Colors.grey, height: 1.4)),
-              const SizedBox(height: 6),
-              if (_loadingStats)
-                const SizedBox(width: 14, height: 14, child: AppGlassCircularProgressIndicator(strokeWidth: 1.5))
-              else ...[
-                Text('当前: $_totalEntries 条目 / $_typeCount 分类',
-                    style: TextStyle(fontSize: 12, color: Colors.grey.shade500)),
-                const SizedBox(height: 4),
-                ..._stats.map((s) => Text('  ${typeNames[s["scp_type"] as int] ?? "类型${s["scp_type"]}"}: ${s["count"]}',
-                    style: TextStyle(fontSize: 11, color: Colors.grey.shade400, height: 1.4))),
-              ],
-              const SizedBox(height: 12),
-              AppGlassFilledButton(
-                onPressed: _syncing ? null : _syncCatalog,
-                iconWidget: _syncing
-                    ? const SizedBox(width: 18, height: 18, child: AppGlassCircularProgressIndicator(strokeWidth: 2))
-                    : const Icon(Icons.sync, size: 18),
-                label: _syncing ? '同步中...' : '手动更新目录',
+          // ═══ 运行时页面缓存与数据库维护 ═══
+          GlassCard(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(Icons.tune_rounded, size: 20, color: cs.primary),
+                      const SizedBox(width: 8),
+                      const Text(
+                        '运行时缓存与数据库维护',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    '已缓存页面：$_pageCacheCount 篇（${_formatSize(_pageCacheBytes)}，自动 gzip 压缩 + 80MB LRU 上限）\n'
+                    '用户数据库体积：${_formatSize(_dataDbBytes)}（收藏/历史/待读/批注/书单/草稿）',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      height: 1.5,
+                      color: cs.onSurface.withValues(alpha: 0.72),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: AppGlassOutlinedButton(
+                          label: _optimizingDb ? '处理中...' : '清理页面缓存',
+                          icon: Icons.cleaning_services_outlined,
+                          onPressed:
+                              (_optimizingDb || _pageCacheCount == 0)
+                                  ? null
+                                  : _clearPageCache,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: AppGlassFilledButton(
+                          label: _optimizingDb ? '优化中...' : '优化压缩数据库',
+                          icon: Icons.compress_rounded,
+                          onPressed: _optimizingDb ? null : _optimizeDatabases,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
               ),
-              if (_syncResult.isNotEmpty) ...[
-                const SizedBox(height: 8),
-                Text(_syncResult, style: TextStyle(fontSize: 13,
-                    color: _syncResult.startsWith('✅') ? Colors.green : Colors.red)),
-              ],
-            ],
-          ))),
+            ),
+          ),
+          const SizedBox(height: 16),
+
+          // ═══ 目录更新 ═══
+          GlassCard(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(Icons.storage, size: 20, color: cs.primary),
+                      const SizedBox(width: 8),
+                      const Text(
+                        'SCP目录数据库',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  const Text(
+                    '从 Wikidot 官网同步最新 SCP 目录（已启用复合索引加速）。',
+                    style: TextStyle(fontSize: 13, color: Colors.grey, height: 1.4),
+                  ),
+                  const SizedBox(height: 6),
+                  if (_loadingStats)
+                    const SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: AppGlassCircularProgressIndicator(strokeWidth: 1.5),
+                    )
+                  else ...[
+                    Text(
+                      '当前: $_totalEntries 条目 / $_typeCount 分类',
+                      style: TextStyle(fontSize: 12, color: Colors.grey.shade500),
+                    ),
+                    const SizedBox(height: 4),
+                    ..._stats.map(
+                      (s) => Text(
+                        '  ${typeNames[s["scp_type"] as int] ?? "类型${s["scp_type"]}"}: ${s["count"]}',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: Colors.grey.shade400,
+                          height: 1.4,
+                        ),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  AppGlassFilledButton(
+                    onPressed: _syncing ? null : _syncCatalog,
+                    iconWidget: _syncing
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: AppGlassCircularProgressIndicator(
+                              strokeWidth: 2,
+                            ),
+                          )
+                        : const Icon(Icons.sync, size: 18),
+                    label: _syncing ? '同步中...' : '手动更新目录',
+                  ),
+                  if (_syncResult.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      _syncResult,
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: _syncResult.startsWith('✅')
+                            ? Colors.green
+                            : Colors.red,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
           const SizedBox(height: 16),
           _buildImageCacheCard(Theme.of(context)),
         ],
@@ -479,8 +814,11 @@ class _DownloadPageState extends State<DownloadPage> {
           children: [
             Row(
               children: [
-                Icon(Icons.photo_library_outlined,
-                    size: 20, color: theme.colorScheme.primary),
+                Icon(
+                  Icons.photo_library_outlined,
+                  size: 20,
+                  color: theme.colorScheme.primary,
+                ),
                 const SizedBox(width: 8),
                 const Expanded(
                   child: Text(
@@ -541,8 +879,10 @@ class _DownloadPageState extends State<DownloadPage> {
               children: [100, 300, 500, 1024].map((mb) {
                 final sel = _imgCacheMaxMb == mb;
                 return ChoiceChip(
-                  label: Text(mb >= 1024 ? '1 GB' : '$mb MB',
-                      style: const TextStyle(fontSize: 12)),
+                  label: Text(
+                    mb >= 1024 ? '1 GB' : '$mb MB',
+                    style: const TextStyle(fontSize: 12),
+                  ),
                   selected: sel,
                   onSelected: (_) {
                     PreferenceService.setImageCacheMaxMb(mb);

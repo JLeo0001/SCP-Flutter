@@ -177,7 +177,7 @@ class BackendService {
     try {
       final page = await _scraper.fetchPage(name);
       try {
-        await DatabaseHelper.cachePage(name, page.content, page.tags.join(','));
+        await DatabaseHelper.cachePage(name, page.content, page.tags.join(','), title: page.title);
       } catch (_) {}
       return page;
     } catch (e) {

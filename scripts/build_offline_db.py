@@ -509,7 +509,17 @@ class OfflineDbBuilder:
             type_counts[t] = type_counts.get(t, 0) + 1
         conn.execute('INSERT OR REPLACE INTO build_meta VALUES (?, ?)',
                      ('type_counts', json.dumps(type_counts)))
+        print('创建查询索引并优化压缩数据库...')
+        conn.executescript('''
+            CREATE INDEX IF NOT EXISTS idx_pages_type_index ON pages(scp_type, _index);
+            CREATE INDEX IF NOT EXISTS idx_pages_size ON pages(uncompressed_size DESC);
+            INSERT INTO pages_fts(pages_fts) VALUES('optimize');
+            ANALYZE;
+        ''')
         conn.commit()
+        conn.execute('PRAGMA wal_checkpoint(TRUNCATE)')
+        conn.execute('PRAGMA journal_mode=DELETE')
+        conn.execute('VACUUM')
         self.print_stats(start_time, conn)
         conn.close()
 

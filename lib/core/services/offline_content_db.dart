@@ -1,11 +1,37 @@
 import 'dart:collection';
-import 'dart:isolate';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
+import 'dart:isolate';
+import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite/sqflite.dart';
-import 'package:http/http.dart' as http;
+import 'update_service.dart';
+
+/// 解析到的最新离线数据库 GitHub Release 资产信息
+@immutable
+class OfflineReleaseAsset {
+  final String tagName;
+  final String releaseName;
+  final String assetName;
+  final String rawDownloadUrl;
+  final int? sizeBytes;
+  final DateTime? publishedAt;
+  final bool isFallback;
+
+  const OfflineReleaseAsset({
+    required this.tagName,
+    required this.releaseName,
+    required this.assetName,
+    required this.rawDownloadUrl,
+    this.sizeBytes,
+    this.publishedAt,
+    this.isFallback = false,
+  });
+
+  String resolvedUrl(UpdateDownloadSource source) =>
+      source.apply(rawDownloadUrl);
+}
 
 /// 离线内容数据库 — 单文件 offline_content.db
 class OfflineContentDb {
@@ -14,13 +40,32 @@ class OfflineContentDb {
   static bool _loaded = false;
   static const _prefsKey = 'offline_db_path';
 
+  static const String _repoOwner = UpdateService.repoOwner;
+  static const String _repoName = UpdateService.repoName;
+  static const String _releasesApiUrl =
+      'https://api.github.com/repos/$_repoOwner/$_repoName/releases?per_page=30';
+  static const String _releasesAtomUrl =
+      'https://github.com/$_repoOwner/$_repoName/releases.atom';
+  static const String _fallbackStableTagUrl =
+      'https://github.com/$_repoOwner/$_repoName/releases/download/offline-db-latest/offline_content.db';
+
   static bool get isLoaded => _loaded && _db != null;
   static String? get dbPath => _dbPath;
   static int? _totalPages;
   static Map<int, int>? _typeCounts;
-  static const int _lruCapacity = 16;
+  static Map<String, String> _buildMeta = {};
+  static const int _lruCapacity = 24;
   static final LinkedHashMap<String, Map<String, dynamic>> _pageCache =
       LinkedHashMap<String, Map<String, dynamic>>();
+
+  static Map<String, String> get buildMeta => Map.unmodifiable(_buildMeta);
+
+  static DateTime? get buildTime {
+    final raw = _buildMeta['build_time'];
+    final sec = int.tryParse(raw ?? '');
+    if (sec == null || sec <= 0) return null;
+    return DateTime.fromMillisecondsSinceEpoch(sec * 1000);
+  }
 
   /// 启动时自动恢复上次加载的离线库
   static Future<bool> load() async {
@@ -39,7 +84,7 @@ class OfflineContentDb {
     try {
       final file = File(filePath);
       if (!await file.exists()) {
-        print('OfflineContentDb: 文件不存在 $filePath');
+        debugPrint('OfflineContentDb: 文件不存在 $filePath');
         return false;
       }
 
@@ -52,19 +97,29 @@ class OfflineContentDb {
         0x6F, 0x72, 0x6D, 0x61, 0x74, 0x20, 0x33, 0x00,
       ]);
       if (!_listEquals(header, sqliteHeader)) {
-        print('OfflineContentDb: 不是有效的 SQLite 数据库');
+        debugPrint('OfflineContentDb: 不是有效的 SQLite 数据库');
         return false;
       }
 
       await close();
 
-      _db = await openDatabase(filePath, readOnly: true);
+      _db = await openDatabase(
+        filePath,
+        readOnly: true,
+        onConfigure: (db) async {
+          try {
+            await db.rawQuery('PRAGMA temp_store = MEMORY');
+            await db.rawQuery('PRAGMA cache_size = -16000');
+            await db.rawQuery('PRAGMA mmap_size = 134217728');
+          } catch (_) {}
+        },
+      );
 
       final tables = await _db!.rawQuery(
-        "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('pages', 'pages_fts')"
+        "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('pages', 'pages_fts')",
       );
       if (tables.length < 2) {
-        print('OfflineContentDb: 缺少必需的表 pages/pages_fts');
+        debugPrint('OfflineContentDb: 缺少必需的表 pages/pages_fts');
         await _db!.close();
         _db = null;
         return false;
@@ -78,10 +133,10 @@ class OfflineContentDb {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(_prefsKey, filePath);
 
-      print('OfflineContentDb: 加载成功 $_dbPath ($_totalPages 页)');
+      debugPrint('OfflineContentDb: 加载成功 $_dbPath ($_totalPages 页)');
       return true;
     } catch (e) {
-      print('OfflineContentDb: 加载失败: $e');
+      debugPrint('OfflineContentDb: 加载失败: $e');
       _db = null;
       _loaded = false;
       return false;
@@ -95,6 +150,7 @@ class OfflineContentDb {
     _loaded = false;
     _totalPages = null;
     _typeCounts = null;
+    _buildMeta = {};
     _pageCache.clear();
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -102,7 +158,7 @@ class OfflineContentDb {
     } catch (_) {}
   }
 
-  /// 读取元数据
+  /// 读取元数据与构建信息
   static Future<void> _loadMeta() async {
     if (_db == null) return;
     try {
@@ -110,12 +166,23 @@ class OfflineContentDb {
       _totalPages = (rows.first['c'] ?? 0) as int;
 
       final typeRows = await _db!.rawQuery(
-        'SELECT scp_type, COUNT(*) as cnt FROM pages WHERE scp_type IS NOT NULL GROUP BY scp_type'
+        'SELECT scp_type, COUNT(*) as cnt FROM pages WHERE scp_type IS NOT NULL GROUP BY scp_type',
       );
       _typeCounts = {};
       for (final row in typeRows) {
         _typeCounts![row['scp_type'] as int] = row['cnt'] as int;
       }
+
+      final metaMap = <String, String>{};
+      try {
+        final metaRows = await _db!.rawQuery('SELECT key, value FROM build_meta');
+        for (final r in metaRows) {
+          final k = r['key']?.toString() ?? '';
+          final v = r['value']?.toString() ?? '';
+          if (k.isNotEmpty) metaMap[k] = v;
+        }
+      } catch (_) {}
+      _buildMeta = metaMap;
     } catch (_) {}
   }
 
@@ -129,7 +196,7 @@ class OfflineContentDb {
     return Isolate.run(() => utf8.decode(gzip.decode(blob)));
   }
 
-  /// 单次查询同时获取页面 HTML 与元信息，并带 16 条内存 LRU 缓存。
+  /// 单次查询同时获取页面 HTML 与元信息，并带内存 LRU 缓存。
   static Future<Map<String, dynamic>?> getPageWithInfo(String link) async {
     if (_db == null) return null;
     final cleanLink = link.startsWith('/') ? link.substring(1) : link;
@@ -162,7 +229,7 @@ class OfflineContentDb {
       }
       return result;
     } catch (e) {
-      print('OfflineContentDb.getPageWithInfo error: $e');
+      debugPrint('OfflineContentDb.getPageWithInfo error: $e');
       return null;
     }
   }
@@ -181,8 +248,8 @@ class OfflineContentDb {
     try {
       final rows = await _db!.rawQuery(
         'SELECT link, title, scp_type, _index, tags, uncompressed_size '
-        'FROM pages WHERE link = ?',
-        [cleanLink]
+        'FROM pages WHERE link = ? LIMIT 1',
+        [cleanLink],
       );
       if (rows.isEmpty) return null;
       return rows.first;
@@ -196,12 +263,14 @@ class OfflineContentDb {
   // ═══════════════════════════════════════════
 
   /// FTS5 全文搜索
-  static Future<List<Map<String, dynamic>>> fullTextSearch(String query, {int limit = 50}) async {
+  static Future<List<Map<String, dynamic>>> fullTextSearch(
+    String query, {
+    int limit = 50,
+  }) async {
     if (_db == null || query.trim().isEmpty) return [];
 
     try {
       final tokenized = tokenizeCjk(query.trim());
-      // 清理 FTS5 MATCH 特殊字符，避免语法错误
       final sanitized = sanitizeFtsQuery(tokenized);
 
       final rows = await _db!.rawQuery('''
@@ -225,13 +294,16 @@ class OfflineContentDb {
         };
       }).toList();
     } catch (e) {
-      print('OfflineContentDb.fullTextSearch error: $e');
+      debugPrint('OfflineContentDb.fullTextSearch error: $e');
       return _fallbackSearch(query, limit: limit);
     }
   }
 
   /// LIKE 后备搜索
-  static Future<List<Map<String, dynamic>>> _fallbackSearch(String query, {int limit = 50}) async {
+  static Future<List<Map<String, dynamic>>> _fallbackSearch(
+    String query, {
+    int limit = 50,
+  }) async {
     if (_db == null) return [];
     try {
       final rows = await _db!.rawQuery('''
@@ -241,19 +313,21 @@ class OfflineContentDb {
         LIMIT ?
       ''', ['%${_escapeLike(query)}%', limit]);
 
-      return rows.map((row) => {
-        'link': row['link'],
-        'title': row['title'],
-        'snippet': '…标题匹配…',
-        'scp_type': row['scp_type'],
-        '_index': row['_index'],
-      }).toList();
+      return rows
+          .map(
+            (row) => {
+              'link': row['link'],
+              'title': row['title'],
+              'snippet': '…标题匹配…',
+              'scp_type': row['scp_type'],
+              '_index': row['_index'],
+            },
+          )
+          .toList();
     } catch (_) {
       return [];
     }
   }
-
-  /// 标题搜索建议
 
   /// 多标签组合筛选（+包含 / -排除 / 关键词 / 排序）
   static Future<List<Map<String, dynamic>>> filterByTags({
@@ -270,7 +344,9 @@ class OfflineContentDb {
       for (final tag in includeTags) {
         final t = tag.trim();
         if (t.isEmpty) continue;
-        whereParts.add("(',' || LOWER(COALESCE(tags, '')) || ',' LIKE ? OR LOWER(COALESCE(tags, '')) LIKE ?)");
+        whereParts.add(
+          "(',' || LOWER(COALESCE(tags, '')) || ',' LIKE ? OR LOWER(COALESCE(tags, '')) LIKE ?)",
+        );
         args.add('%,${t.toLowerCase()},%');
         args.add('%${t.toLowerCase()}%');
       }
@@ -286,7 +362,8 @@ class OfflineContentDb {
         args.add('%${kw.toLowerCase()}%');
         args.add('%${kw.toLowerCase()}%');
       }
-      final whereClause = whereParts.isEmpty ? '' : 'WHERE ${whereParts.join(' AND ')}';
+      final whereClause =
+          whereParts.isEmpty ? '' : 'WHERE ${whereParts.join(' AND ')}';
       final orderClause = switch (sortBy) {
         'title' => 'ORDER BY title COLLATE NOCASE ASC',
         'size_desc' => 'ORDER BY COALESCE(uncompressed_size, 0) DESC',
@@ -302,7 +379,10 @@ class OfflineContentDb {
     }
   }
 
-  static Future<List<Map<String, dynamic>>> searchTitles(String keyword, {int limit = 20}) async {
+  static Future<List<Map<String, dynamic>>> searchTitles(
+    String keyword, {
+    int limit = 20,
+  }) async {
     if (_db == null) return [];
     try {
       final rows = await _db!.rawQuery('''
@@ -312,12 +392,16 @@ class OfflineContentDb {
         ORDER BY _index ASC
         LIMIT ?
       ''', ['%${_escapeLike(keyword)}%', limit]);
-      return rows.map((r) => {
-        'link': r['link'],
-        'title': _cleanCjkSpaces(r['title'] as String? ?? ''),
-        'scp_type': r['scp_type'],
-        '_index': r['_index'],
-      }).toList();
+      return rows
+          .map(
+            (r) => {
+              'link': r['link'],
+              'title': _cleanCjkSpaces(r['title'] as String? ?? ''),
+              'scp_type': r['scp_type'],
+              '_index': r['_index'],
+            },
+          )
+          .toList();
     } catch (_) {
       return [];
     }
@@ -327,12 +411,12 @@ class OfflineContentDb {
   //  资源读取（CSS/JS 模板）
   // ═══════════════════════════════════════════
 
-  /// 从离线库读取 CSS/JS 资源
   static Future<String?> getResource(String path) async {
     if (_db == null) return null;
     try {
       final rows = await _db!.rawQuery(
-        'SELECT content FROM resources WHERE path = ?', [path]
+        'SELECT content FROM resources WHERE path = ?',
+        [path],
       );
       if (rows.isEmpty) return null;
       final blob = rows.first['content'] as Uint8List?;
@@ -343,7 +427,6 @@ class OfflineContentDb {
     }
   }
 
-  /// 获取所有资源路径列表
   static Future<List<String>> listResources() async {
     if (_db == null) return [];
     try {
@@ -361,7 +444,6 @@ class OfflineContentDb {
   static int? get totalPages => _totalPages;
   static Map<int, int>? get typeCounts => _typeCounts;
 
-  /// 数据库文件大小
   static Future<int?> get dbFileSize async {
     if (_dbPath == null) return null;
     try {
@@ -372,13 +454,13 @@ class OfflineContentDb {
     }
   }
 
-  /// 检查页面是否在离线库中
   static Future<bool> hasPage(String link) async {
     if (_db == null) return false;
     final cleanLink = link.startsWith('/') ? link.substring(1) : link;
     try {
       final rows = await _db!.rawQuery(
-        'SELECT 1 FROM pages WHERE link = ?', [cleanLink]
+        'SELECT 1 FROM pages WHERE link = ? LIMIT 1',
+        [cleanLink],
       );
       return rows.isNotEmpty;
     } catch (_) {
@@ -387,10 +469,163 @@ class OfflineContentDb {
   }
 
   // ═══════════════════════════════════════════
-  //  HTTP 下载 & 导入
+  //  动态解析 GitHub Release 离线库资产 + 流式下载
   // ═══════════════════════════════════════════
 
-  /// 从 GitHub Releases 下载离线数据库
+  /// 动态查找仓库中最新包含 `offline_content.db`（或 `.db`）资产的 Release。
+  ///
+  /// 不再硬编码 `/releases/latest/download/offline_content.db`（因为应用正式版
+  /// `v*` Release 仅包含 APK，会覆盖 `/releases/latest`，导致离线库下载 404）。
+  static Future<OfflineReleaseAsset> resolveLatestReleaseAsset(
+    UpdateDownloadSource selectedSource,
+  ) async {
+    final client = http.Client();
+    try {
+      // 1. 优先请求 GitHub Releases 列表 API，精确匹配最新包含 .db 资产的 Release
+      final apiAsset = await _resolveFromReleasesApi(client);
+      if (apiAsset != null) return apiAsset;
+
+      // 2. 若 api.github.com 直连受阻，通过所选代理及其他代理抓取 releases.atom，匹配最新 offline-db-* 标签
+      final proxyCandidates = <UpdateDownloadSource>[
+        if (selectedSource.proxyPrefix.isNotEmpty) selectedSource,
+        for (final s in UpdateService.downloadSources)
+          if (s.proxyPrefix.isNotEmpty && s.id != selectedSource.id) s,
+      ];
+      for (final proxy in proxyCandidates) {
+        final atomAsset = await _resolveFromReleasesAtom(
+          client,
+          proxy.apply(_releasesAtomUrl),
+        );
+        if (atomAsset != null) return atomAsset;
+      }
+
+      // 3. 尝试直连 releases.atom
+      final directAtom =
+          await _resolveFromReleasesAtom(client, _releasesAtomUrl);
+      if (directAtom != null) return directAtom;
+
+      // 4. 最终兜底：固定稳定标签 offline-db-latest
+      return const OfflineReleaseAsset(
+        tagName: 'offline-db-latest',
+        releaseName: '离线数据库（稳定通道）',
+        assetName: 'offline_content.db',
+        rawDownloadUrl: _fallbackStableTagUrl,
+        isFallback: true,
+      );
+    } finally {
+      client.close();
+    }
+  }
+
+  static Future<OfflineReleaseAsset?> _resolveFromReleasesApi(
+    http.Client client,
+  ) async {
+    try {
+      final resp = await client
+          .get(
+            Uri.parse(_releasesApiUrl),
+            headers: const {
+              'Accept': 'application/vnd.github+json',
+              'User-Agent': 'SCP-Flutter-OfflineDb',
+            },
+          )
+          .timeout(const Duration(seconds: 10));
+      if (resp.statusCode != 200 || resp.bodyBytes.isEmpty) return null;
+
+      final decoded = jsonDecode(utf8.decode(resp.bodyBytes));
+      if (decoded is! List) return null;
+
+      for (final item in decoded) {
+        if (item is! Map<String, dynamic>) continue;
+        if (item['draft'] == true) continue;
+        final assets = item['assets'];
+        if (assets is! List || assets.isEmpty) continue;
+
+        Map<String, dynamic>? dbAsset;
+        for (final a in assets) {
+          if (a is! Map<String, dynamic>) continue;
+          final name = (a['name'] as String? ?? '').trim();
+          final lower = name.toLowerCase();
+          final dl = (a['browser_download_url'] as String? ?? '').trim();
+          if (dl.isEmpty) continue;
+          if (lower == 'offline_content.db') {
+            dbAsset = a;
+            break;
+          }
+          if (lower.endsWith('.db') && dbAsset == null) {
+            dbAsset = a;
+          }
+        }
+        if (dbAsset == null) continue;
+
+        final tagName = (item['tag_name'] as String? ?? '').trim();
+        final releaseName = (item['name'] as String? ?? '').trim();
+        return OfflineReleaseAsset(
+          tagName: tagName.isNotEmpty ? tagName : 'offline-db',
+          releaseName: releaseName.isNotEmpty ? releaseName : tagName,
+          assetName: (dbAsset['name'] as String).trim(),
+          rawDownloadUrl: (dbAsset['browser_download_url'] as String).trim(),
+          sizeBytes: (dbAsset['size'] as num?)?.toInt(),
+          publishedAt: DateTime.tryParse(item['published_at'] as String? ?? ''),
+        );
+      }
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<OfflineReleaseAsset?> _resolveFromReleasesAtom(
+    http.Client client,
+    String atomUrl,
+  ) async {
+    try {
+      final resp = await client
+          .get(
+            Uri.parse(atomUrl),
+            headers: const {'User-Agent': 'SCP-Flutter-OfflineDb'},
+          )
+          .timeout(const Duration(seconds: 10));
+      if (resp.statusCode != 200 || resp.bodyBytes.isEmpty) return null;
+      final xml = utf8.decode(resp.bodyBytes, allowMalformed: true);
+      if (!xml.contains('<entry>')) return null;
+
+      final entries = RegExp(r'<entry>([\s\S]*?)</entry>').allMatches(xml);
+      for (final m in entries) {
+        final entry = m.group(1) ?? '';
+        final hrefMatch =
+            RegExp(r'href="(https://github\.com/[^"]+/releases/tag/([^"]+))"')
+                .firstMatch(entry);
+        if (hrefMatch == null) continue;
+
+        final tagName = Uri.decodeComponent(hrefMatch.group(2)!).trim();
+        final lowerTag = tagName.toLowerCase();
+        // 精确识别离线库发布标签（如 offline-db-latest / offline-db-12）
+        if (!lowerTag.contains('offline') && !lowerTag.contains('db')) {
+          continue;
+        }
+        final titleMatch =
+            RegExp(r'<title[^>]*>([\s\S]*?)</title>').firstMatch(entry);
+        final updatedMatch =
+            RegExp(r'<updated>([^<]+)</updated>').firstMatch(entry);
+        final rawTitle = (titleMatch?.group(1) ?? '').trim();
+
+        return OfflineReleaseAsset(
+          tagName: tagName,
+          releaseName: rawTitle.isNotEmpty ? rawTitle : tagName,
+          assetName: 'offline_content.db',
+          rawDownloadUrl:
+              'https://github.com/$_repoOwner/$_repoName/releases/download/$tagName/offline_content.db',
+          publishedAt: DateTime.tryParse(updatedMatch?.group(1) ?? ''),
+        );
+      }
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// 流式下载离线数据库（实时校验 SQLite 文件头，支持取消与明确错误诊断）
   static Future<String?> download({
     required String url,
     required String destPath,
@@ -419,7 +654,13 @@ class OfflineContentDb {
           .timeout(const Duration(seconds: 30));
 
       if (streamed.statusCode < 200 || streamed.statusCode >= 300) {
-        onError?.call('HTTP ${streamed.statusCode}（当前下载源暂不可用）');
+        if (streamed.statusCode == 404) {
+          onError?.call(
+            'HTTP 404（目标 Release 中未找到离线库文件，请确认仓库已发布 offline-db 或手动填写直链）',
+          );
+        } else {
+          onError?.call('HTTP ${streamed.statusCode}（当前下载源暂不可用，请切换下载源重试）');
+        }
         return null;
       }
 
@@ -456,7 +697,9 @@ class OfflineContentDb {
               await writeSink.close();
               sink = null;
               if (await tempFile.exists()) await tempFile.delete();
-              onError?.call('下载源返回的不是有效离线库文件，请切换其他下载源重试');
+              onError?.call(
+                '下载源返回的不是有效 SQLite 离线库文件（可能是代理错误页或链接指向了非 .db 资产），请切换下载源重试',
+              );
               return null;
             }
           }
@@ -490,7 +733,7 @@ class OfflineContentDb {
       }
       return destPath;
     } catch (e) {
-      print('OfflineContentDb.download error: $e');
+      debugPrint('OfflineContentDb.download error: $e');
       onError?.call('网络异常: $e');
       return null;
     } finally {
@@ -508,13 +751,11 @@ class OfflineContentDb {
   //  工具函数
   // ═══════════════════════════════════════════
 
-  /// gzip 解压为 UTF-8 字符串
   static String gzipDecode(Uint8List data) {
     final decompressed = gzip.decode(data);
     return utf8.decode(decompressed);
   }
 
-  /// CJK 分词 — 在 CJK 字符间插入空格，用于 FTS5 MATCH
   static String tokenizeCjk(String text) {
     final buf = StringBuffer();
     for (final ch in text.codeUnits) {
@@ -529,29 +770,35 @@ class OfflineContentDb {
     return buf.toString().trim();
   }
 
-  /// 清理 FTS5 MATCH 查询中的特殊字符（避免语法错误）
   static String sanitizeFtsQuery(String query) {
-    // 移除 FTS5 语法字符：* " ( ) + 以及前缀 ^
-    // 保留字母、数字、CJK、空格、-、_（常见于 SCP 编号）
     return query
         .replaceAll(RegExp(r'[*"()^+]'), '')
         .replaceAll(RegExp(r'\s+'), ' ')
         .trim();
   }
 
-  /// 清理标题中的 CJK 分词空格（保留英文单词间的正常空格）
   static String _cleanCjkSpaces(String title) {
     return title
-        .replaceAll(RegExp(r'([\u4E00-\u9FFF\u3400-\u4DBF\uF900-\uFAFF])\s+'), r'$1')
-        .replaceAll(RegExp(r'\s+([\u4E00-\u9FFF\u3400-\u4DBF\uF900-\uFAFF])'), r'$1');
+        .replaceAll(
+          RegExp(r'([\u4E00-\u9FFF\u3400-\u4DBF\uF900-\uFAFF])\s+'),
+          r'$1',
+        )
+        .replaceAll(
+          RegExp(r'\s+([\u4E00-\u9FFF\u3400-\u4DBF\uF900-\uFAFF])'),
+          r'$1',
+        );
   }
 
-  /// 清理 FTS5 snippet 中的 CJK 分词空格和标签间距
   static String _cleanSnippet(String snippet) {
     return snippet
-        // 移除紧邻 CJK 字符的空格（分词插入的）
-        .replaceAll(RegExp(r'([\u4E00-\u9FFF\u3400-\u4DBF\uF900-\uFAFF])\s+'), r'$1')
-        .replaceAll(RegExp(r'\s+([\u4E00-\u9FFF\u3400-\u4DBF\uF900-\uFAFF])'), r'$1')
+        .replaceAll(
+          RegExp(r'([\u4E00-\u9FFF\u3400-\u4DBF\uF900-\uFAFF])\s+'),
+          r'$1',
+        )
+        .replaceAll(
+          RegExp(r'\s+([\u4E00-\u9FFF\u3400-\u4DBF\uF900-\uFAFF])'),
+          r'$1',
+        )
         .trim();
   }
 
@@ -563,7 +810,6 @@ class OfflineContentDb {
         (ch >= 0xFF00 && ch <= 0xFFEF);
   }
 
-  /// SQL LIKE 转义
   static String _escapeLike(String s) {
     return s
         .replaceAll('\\', '\\\\')
