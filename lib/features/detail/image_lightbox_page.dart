@@ -8,12 +8,19 @@ import '../../core/services/native_reader_bridge.dart';
 
 class LightboxImageItem {
   final String src;
+  final String origSrc;
   final String caption;
 
-  const LightboxImageItem({required this.src, this.caption = ''});
+  const LightboxImageItem({
+    required this.src,
+    this.origSrc = '',
+    this.caption = '',
+  });
+
+  String get saveUrl => origSrc.isNotEmpty ? origSrc : src;
 }
 
-/// 原生全屏图片灯箱：支持多图左右滑动、双指缩放、双击放大与一键保存原图至相册
+/// 原生全屏图片灯箱：支持多图左右滑动、双指缩放、双击放大、代理失败自动回退原图与保存至相册
 class ImageLightboxPage extends StatefulWidget {
   final List<LightboxImageItem> images;
   final int initialIndex;
@@ -34,6 +41,7 @@ class _ImageLightboxPageState extends State<ImageLightboxPage> {
   bool _saving = false;
   bool _showChrome = true;
   final Map<int, TransformationController> _zoomCtrls = {};
+  final Set<int> _useOrigFallback = {};
 
   @override
   void initState() {
@@ -64,46 +72,66 @@ class _ImageLightboxPageState extends State<ImageLightboxPage> {
     if (_saving || widget.images.isEmpty) return;
     setState(() => _saving = true);
     try {
-      final src = widget.images[_index].src;
-      Uint8List bytes;
+      final item = widget.images[_index];
+      final candidates = <String>[
+        item.saveUrl,
+        if (item.src != item.saveUrl) item.src,
+      ];
+      Uint8List? bytes;
       String ext = 'png';
       String mime = 'image/png';
+      Object? lastErr;
 
-      if (src.startsWith('data:')) {
-        final comma = src.indexOf(',');
-        if (comma < 0) throw Exception('无效的 Data URI 图片');
-        final meta = src.substring(5, comma);
-        if (meta.contains('jpeg') || meta.contains('jpg')) {
-          ext = 'jpg';
-          mime = 'image/jpeg';
-        } else if (meta.contains('webp')) {
-          ext = 'webp';
-          mime = 'image/webp';
+      for (final src in candidates) {
+        try {
+          if (src.startsWith('data:')) {
+            final comma = src.indexOf(',');
+            if (comma < 0) throw Exception('无效的 Data URI 图片');
+            final meta = src.substring(5, comma);
+            if (meta.contains('jpeg') || meta.contains('jpg')) {
+              ext = 'jpg';
+              mime = 'image/jpeg';
+            } else if (meta.contains('webp')) {
+              ext = 'webp';
+              mime = 'image/webp';
+            }
+            bytes = base64Decode(src.substring(comma + 1));
+            break;
+          } else {
+            final resp = await http.get(
+              Uri.parse(src),
+              headers: const {
+                'User-Agent':
+                    'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/126.0 Mobile Safari/537.36',
+              },
+            );
+            if (resp.statusCode != 200 || resp.bodyBytes.isEmpty) {
+              throw Exception('HTTP ${resp.statusCode}');
+            }
+            bytes = resp.bodyBytes;
+            final ct = resp.headers['content-type']?.toLowerCase() ?? '';
+            if (ct.contains('jpeg') ||
+                src.toLowerCase().endsWith('.jpg') ||
+                src.toLowerCase().endsWith('.jpeg')) {
+              ext = 'jpg';
+              mime = 'image/jpeg';
+            } else if (ct.contains('webp') ||
+                src.toLowerCase().endsWith('.webp')) {
+              ext = 'webp';
+              mime = 'image/webp';
+            } else if (ct.contains('gif') ||
+                src.toLowerCase().endsWith('.gif')) {
+              ext = 'gif';
+              mime = 'image/gif';
+            }
+            break;
+          }
+        } catch (e) {
+          lastErr = e;
         }
-        bytes = base64Decode(src.substring(comma + 1));
-      } else {
-        final resp = await http.get(
-          Uri.parse(src),
-          headers: const {
-            'User-Agent':
-                'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/126.0 Mobile Safari/537.36',
-          },
-        );
-        if (resp.statusCode != 200 || resp.bodyBytes.isEmpty) {
-          throw Exception('下载失败 (HTTP ${resp.statusCode})');
-        }
-        bytes = resp.bodyBytes;
-        final ct = resp.headers['content-type']?.toLowerCase() ?? '';
-        if (ct.contains('jpeg') || src.toLowerCase().endsWith('.jpg') || src.toLowerCase().endsWith('.jpeg')) {
-          ext = 'jpg';
-          mime = 'image/jpeg';
-        } else if (ct.contains('webp') || src.toLowerCase().endsWith('.webp')) {
-          ext = 'webp';
-          mime = 'image/webp';
-        } else if (ct.contains('gif') || src.toLowerCase().endsWith('.gif')) {
-          ext = 'gif';
-          mime = 'image/gif';
-        }
+      }
+      if (bytes == null) {
+        throw Exception(lastErr ?? '下载失败');
       }
 
       final fileName = 'scp_img_${DateTime.now().millisecondsSinceEpoch}.$ext';
@@ -133,11 +161,14 @@ class _ImageLightboxPageState extends State<ImageLightboxPage> {
     }
   }
 
-  Widget _buildImage(String src) {
-    if (src.startsWith('data:')) {
+  Widget _buildImage(int i) {
+    final item = widget.images[i];
+    final useOrig = _useOrigFallback.contains(i) && item.origSrc.isNotEmpty;
+    final url = useOrig ? item.origSrc : item.src;
+    if (url.startsWith('data:')) {
       try {
-        final comma = src.indexOf(',');
-        final bytes = base64Decode(src.substring(comma + 1));
+        final comma = url.indexOf(',');
+        final bytes = base64Decode(url.substring(comma + 1));
         return Image.memory(bytes, fit: BoxFit.contain);
       } catch (_) {
         return const Icon(Icons.broken_image_outlined,
@@ -145,7 +176,7 @@ class _ImageLightboxPageState extends State<ImageLightboxPage> {
       }
     }
     return Image.network(
-      src,
+      url,
       fit: BoxFit.contain,
       loadingBuilder: (_, child, prog) {
         if (prog == null) return child;
@@ -160,16 +191,36 @@ class _ImageLightboxPageState extends State<ImageLightboxPage> {
           ),
         );
       },
-      errorBuilder: (_, __, ___) => const Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.broken_image_outlined, color: Colors.white54, size: 44),
-            SizedBox(height: 8),
-            Text('图片加载失败', style: TextStyle(color: Colors.white70)),
-          ],
-        ),
-      ),
+      errorBuilder: (_, __, ___) {
+        if (!useOrig && item.origSrc.isNotEmpty && item.origSrc != item.src) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted && !_useOrigFallback.contains(i)) {
+              setState(() => _useOrigFallback.add(i));
+            }
+          });
+          return const Center(
+            child: SizedBox(
+              width: 28,
+              height: 28,
+              child: CircularProgressIndicator(
+                strokeWidth: 2.2,
+                color: Colors.white70,
+              ),
+            ),
+          );
+        }
+        return const Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.broken_image_outlined,
+                  color: Colors.white54, size: 44),
+              SizedBox(height: 8),
+              Text('图片加载失败', style: TextStyle(color: Colors.white70)),
+            ],
+          ),
+        );
+      },
     );
   }
 
@@ -192,7 +243,7 @@ class _ImageLightboxPageState extends State<ImageLightboxPage> {
                   transformationController: _ctrlFor(i),
                   minScale: 0.8,
                   maxScale: 5.0,
-                  child: Center(child: _buildImage(widget.images[i].src)),
+                  child: Center(child: _buildImage(i)),
                 ),
               );
             },

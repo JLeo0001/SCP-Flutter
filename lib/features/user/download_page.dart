@@ -6,6 +6,7 @@ import '../../core/backend/backend_service.dart';
 import '../../core/services/database_helper.dart';
 import '../../core/services/offline_content_db.dart';
 import '../../core/services/preference_service.dart';
+import '../../core/services/update_service.dart';
 import '../../core/services/category_map.dart' show typeNames;
 import '../../core/theme/liquid_glass.dart';
 
@@ -32,6 +33,7 @@ class _DownloadPageState extends State<DownloadPage> {
   String _offlineMsg = '';
   double _downloadProgress = 0;
   bool _isDownloading = false;
+  bool _cancelDownload = false;
 
   String get _releaseUrl =>
       'https://github.com/JLeo0001/SCP-Flutter/releases/latest/download/offline_content.db';
@@ -97,67 +99,113 @@ class _DownloadPageState extends State<DownloadPage> {
     }
   }
 
+  Future<void> _pickDownloadSource() async {
+    final current = UpdateService.instance.selectedSource;
+    final picked = await showDialog<UpdateDownloadSource>(
+      context: context,
+      builder: (ctx) => AppGlassAlertDialog(
+        title: const Text('选择下载源'),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: UpdateService.downloadSources.map((s) {
+              final selected = s.id == current.id;
+              return ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(
+                  selected
+                      ? Icons.radio_button_checked_rounded
+                      : Icons.radio_button_off_rounded,
+                  size: 20,
+                  color: selected ? Theme.of(ctx).colorScheme.primary : null,
+                ),
+                title: Text(s.name, style: const TextStyle(fontSize: 14)),
+                subtitle: Text(s.displayUrl, style: const TextStyle(fontSize: 11.5)),
+                onTap: () => Navigator.pop(ctx, s),
+              );
+            }).toList(),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('关闭'),
+          ),
+        ],
+      ),
+    );
+    if (picked != null && mounted) {
+      UpdateService.instance.selectSource(picked.id);
+      setState(() {});
+    }
+  }
+
   Future<void> _downloadOfflineDb() async {
+    final source = UpdateService.instance.selectedSource;
     final confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => AppGlassAlertDialog(
         title: const Text('下载离线数据库'),
-        content: const Text(
-          '将从 GitHub Releases 下载预构建的离线文档数据库。\n\n'
+        content: Text(
+          '将使用当前已选下载源「${source.name}」下载预构建的离线文档数据库。\n\n'
+          '下载源: ${source.displayUrl}\n'
           '文件大小: ~1GB（含所有SCP条目、故事的完整内容）\n'
-          '下载后可在无网络环境下阅读和全文搜索。\n\n'
+          '下载过程中流式写入磁盘，支持随时取消。\n\n'
           '继续下载？',
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
+          TextButton(
+            onPressed: () async {
+              Navigator.pop(ctx, false);
+              await _pickDownloadSource();
+            },
+            child: const Text('切换源'),
+          ),
           AppGlassFilledButton(label: '开始下载', height: 40, onPressed: () => Navigator.pop(ctx, true)),
         ],
       ),
     );
     if (confirm != true || !mounted) return;
 
+    _cancelDownload = false;
     setState(() {
       _isDownloading = true;
       _downloadProgress = 0;
-      _offlineMsg = '准备下载...';
+      _offlineMsg = '正在连接 ${source.name}...';
     });
 
-    final useProxy = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AppGlassAlertDialog(
-        title: const Text('下载线路选择'),
-        content: const Text('直连较慢时可尝试代理加速'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('直连')),
-          AppGlassFilledButton(label: '使用代理', height: 40, onPressed: () => Navigator.pop(ctx, true)),
-        ],
-      ),
-    );
-
+    String? downloadError;
+    int lastUiMs = 0;
     try {
       final docDir = await getApplicationDocumentsDirectory();
       final destPath = '${docDir.path}/offline_content.db';
-
-      String url = _releaseUrl;
-      if (useProxy == true) {
-        url = 'https://gh-proxy.com/$_releaseUrl';
-      }
+      final url = source.apply(_releaseUrl);
 
       final path = await OfflineContentDb.download(
         url: url,
         destPath: destPath,
+        isCancelled: () => _cancelDownload,
+        onError: (err) => downloadError = err,
         onProgress: (received, total) {
+          final now = DateTime.now().millisecondsSinceEpoch;
+          if (now - lastUiMs < 180 && (total <= 0 || received < total)) return;
+          lastUiMs = now;
           if (mounted) {
             setState(() {
-              _downloadProgress = total > 0 ? received / total : 0;
-              _offlineMsg = '下载中 ${_formatSize(received)} / ${_formatSize(total)}';
+              _downloadProgress = total > 0 ? (received / total).clamp(0.0, 1.0) : 0;
+              final pct = total > 0 ? ' (${(_downloadProgress * 100).toStringAsFixed(1)}%)' : '';
+              _offlineMsg = total > 0
+                  ? '下载中 ${_formatSize(received)} / ${_formatSize(total)}$pct'
+                  : '下载中 ${_formatSize(received)}...';
             });
           }
         },
       );
 
       if (path != null && mounted) {
-        // 同步 BackendService 的 _offlineLoaded 标志
         await _backend.loadOfflineDb(destPath);
         final size = await OfflineContentDb.dbFileSize;
         if (mounted) {
@@ -172,7 +220,9 @@ class _DownloadPageState extends State<DownloadPage> {
       } else if (mounted) {
         setState(() {
           _isDownloading = false;
-          _offlineMsg = '❌ 下载失败，请重试或尝试其他线路';
+          _offlineMsg = _cancelDownload
+              ? '已取消下载'
+              : '❌ ${downloadError ?? "下载失败，请尝试切换其他下载源"}';
         });
       }
     } catch (e) {
@@ -302,11 +352,41 @@ class _DownloadPageState extends State<DownloadPage> {
                       setState(() {});
                     },
                   ),
+                  ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(Icons.dns_outlined, size: 18, color: cs.primary),
+                    title: Text(
+                      '当前下载源：${UpdateService.instance.selectedSource.name}',
+                      style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500),
+                    ),
+                    subtitle: Text(
+                      UpdateService.instance.selectedSource.displayUrl,
+                      style: TextStyle(fontSize: 11.5, color: cs.onSurface.withValues(alpha: 0.55)),
+                    ),
+                    trailing: TextButton(
+                      onPressed: _isDownloading ? null : _pickDownloadSource,
+                      child: const Text('切换'),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
                   if (_isDownloading)
                     Column(children: [
-                      AppGlassLinearProgressIndicator(value: _downloadProgress),
+                      AppGlassLinearProgressIndicator(
+                        value: _downloadProgress > 0 ? _downloadProgress : null,
+                      ),
                       const SizedBox(height: 8),
-                      Text(_offlineMsg, style: const TextStyle(fontSize: 13)),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(_offlineMsg, style: const TextStyle(fontSize: 13)),
+                          ),
+                          TextButton(
+                            onPressed: () => setState(() => _cancelDownload = true),
+                            child: const Text('取消'),
+                          ),
+                        ],
+                      ),
                     ])
                   else ...[
                     Row(children: [

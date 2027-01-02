@@ -347,34 +347,112 @@ class OfflineContentDb {
     required String url,
     required String destPath,
     void Function(int received, int total)? onProgress,
+    bool Function()? isCancelled,
+    void Function(String error)? onError,
   }) async {
+    final client = http.Client();
+    final tempFile = File('$destPath.part');
+    IOSink? sink;
     try {
       final file = File(destPath);
-      // 覆盖旧文件
-      if (await file.exists()) {
-        await file.delete();
-      }
       await file.parent.create(recursive: true);
+      if (await tempFile.exists()) {
+        await tempFile.delete();
+      }
 
       final request = http.Request('GET', Uri.parse(url));
-      final streamed = await http.Client().send(request);
+      request.headers['User-Agent'] =
+          'Mozilla/5.0 (Linux; Android 14) SCP-Flutter/1.0';
+      request.followRedirects = true;
+      request.maxRedirects = 8;
+
+      final streamed = await client
+          .send(request)
+          .timeout(const Duration(seconds: 30));
+
+      if (streamed.statusCode < 200 || streamed.statusCode >= 300) {
+        onError?.call('HTTP ${streamed.statusCode}（当前下载源暂不可用）');
+        return null;
+      }
+
       final total = streamed.contentLength ?? -1;
-      final bytes = <int>[];
+      final writeSink = tempFile.openWrite();
+      sink = writeSink;
       int received = 0;
+      final headerBuf = <int>[];
+      const sqliteMagic = [
+        0x53, 0x51, 0x4c, 0x69, 0x74, 0x65, 0x20, 0x66,
+        0x6f, 0x72, 0x6d, 0x61, 0x74, 0x20, 0x33, 0x00,
+      ];
 
       await for (final chunk in streamed.stream) {
-        bytes.addAll(chunk);
+        if (isCancelled?.call() == true) {
+          await writeSink.close();
+          sink = null;
+          if (await tempFile.exists()) await tempFile.delete();
+          onError?.call('已取消下载');
+          return null;
+        }
+        if (headerBuf.length < 16) {
+          final need = 16 - headerBuf.length;
+          headerBuf.addAll(chunk.take(need));
+          if (headerBuf.length == 16) {
+            bool isSqlite = true;
+            for (int i = 0; i < 16; i++) {
+              if (headerBuf[i] != sqliteMagic[i]) {
+                isSqlite = false;
+                break;
+              }
+            }
+            if (!isSqlite) {
+              await writeSink.close();
+              sink = null;
+              if (await tempFile.exists()) await tempFile.delete();
+              onError?.call('下载源返回的不是有效离线库文件，请切换其他下载源重试');
+              return null;
+            }
+          }
+        }
+        writeSink.add(chunk);
         received += chunk.length;
         onProgress?.call(received, total);
       }
 
-      await file.writeAsBytes(bytes);
+      await writeSink.flush();
+      await writeSink.close();
+      sink = null;
+
+      if (received < 1024) {
+        if (await tempFile.exists()) await tempFile.delete();
+        onError?.call('下载文件不完整，请切换下载源重试');
+        return null;
+      }
+
+      // 关闭旧连接后再替换目标文件
+      await close();
+      if (await file.exists()) {
+        await file.delete();
+      }
+      await tempFile.rename(destPath);
 
       final ok = await loadFromPath(destPath);
-      return ok ? destPath : null;
+      if (!ok) {
+        onError?.call('离线库校验失败，文件可能已损坏');
+        return null;
+      }
+      return destPath;
     } catch (e) {
       print('OfflineContentDb.download error: $e');
+      onError?.call('网络异常: $e');
       return null;
+    } finally {
+      try {
+        await sink?.close();
+      } catch (_) {}
+      try {
+        if (await tempFile.exists()) await tempFile.delete();
+      } catch (_) {}
+      client.close();
     }
   }
 

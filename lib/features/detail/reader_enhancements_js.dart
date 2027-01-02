@@ -2,6 +2,7 @@
 /// - 页内搜索高亮与上/下一个跳转（自动展开折叠块）
 /// - 一键展开/收起全部折叠块
 /// - 正文划线高亮回显、点击编辑批注与定位跳转
+/// - 图片在线加载加速（WebP CDN 代理 + 失败/超时自动回退原图）
 /// - 图片集合提取并桥接原生全屏灯箱
 String buildReaderEnhancementsCss() {
   return '''
@@ -224,7 +225,6 @@ String buildReaderEnhancementsJs() {
       if (!item || !item.id || !item.quote) continue;
       var q = String(item.quote).trim();
       if (!q) continue;
-      // 优先完整匹配，其次取前 80 字（跨段落长选区兜底）
       var needles = [q];
       var firstLine = q.split(/\r?\n/)[0].trim();
       if (firstLine && firstLine !== q) needles.push(firstLine);
@@ -287,23 +287,78 @@ String buildReaderEnhancementsJs() {
     }
   }, true);
 
+  // ── 文档图片在线加速（WebP 压缩代理 + 失败/超时自动回退原图） ──
+  function shouldProxyImage(url) {
+    if (!url || url.indexOf('http') !== 0) return false;
+    if (url.indexOf('wsrv.nl') >= 0 || url.indexOf('127.0.0.1') >= 0 || url.indexOf('localhost') >= 0) return false;
+    if (/\.(gif|svg)(\?.*)?$/i.test(url)) return false;
+    return /(wdfiles\.com|wikidot\.com|imgur\.com|wikimedia\.org|scp-wiki)/i.test(url);
+  }
+
+  function buildAcceleratedUrl(orig) {
+    return 'https://wsrv.nl/?url=' + encodeURIComponent(orig) + '&w=1280&q=82&we&output=webp';
+  }
+
+  function accelerateImages() {
+    var imgs = document.querySelectorAll('img');
+    for (var i = 0; i < imgs.length; i++) {
+      (function(im, idx) {
+        if (im.getAttribute('data-accel-done') === '1') return;
+        im.setAttribute('data-accel-done', '1');
+        im.decoding = 'async';
+        if (idx < 2) {
+          try { im.setAttribute('fetchpriority', 'high'); } catch (_) {}
+          im.loading = 'eager';
+        } else {
+          im.loading = 'lazy';
+        }
+        var raw = im.getAttribute('data-orig-src') || im.getAttribute('src') || '';
+        if (!raw) return;
+        var abs = raw;
+        if (raw.indexOf('//') === 0) abs = 'https:' + raw;
+        else if (raw.indexOf('/') === 0) abs = location.origin + raw;
+        if (!shouldProxyImage(abs)) return;
+        im.setAttribute('data-orig-src', abs);
+        var fallback = function() {
+          if (im.getAttribute('data-fallback-used') === '1') return;
+          im.setAttribute('data-fallback-used', '1');
+          im.src = abs;
+        };
+        im.addEventListener('error', fallback, { once: true });
+        im.src = buildAcceleratedUrl(abs);
+        // 若代理 6 秒内未完成加载，自动回退原图链接
+        setTimeout(function() {
+          if (!im.complete || im.naturalWidth === 0) fallback();
+        }, 6000);
+      })(imgs[i], i);
+    }
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', accelerateImages, { once: true });
+  } else {
+    accelerateImages();
+  }
+
   // ── 收集页面图片并触发原生灯箱 ──
   function openNativeLightbox(clickedImg) {
-    var imgRe = /\.(png|jpe?g|gif|webp|bmp|svg)(\?.*)?$/i;
+    var imgRe = /\.(png|jpe?g|gif|webp|bmp|svg|avif)(\?.*)?$/i;
     var all = document.querySelectorAll('img');
     var items = [];
     var targetIdx = 0;
     for (var i = 0; i < all.length; i++) {
       var im = all[i];
       if (im.closest('#toc, #_fnpop, #_lightbox, .page-rate-widget-box')) continue;
-      var src = im.currentSrc || im.src || '';
+      var orig = im.getAttribute('data-orig-src') || '';
+      var src = im.currentSrc || im.src || orig || '';
       var la = im.closest('a');
       var href = la ? (la.href || '') : '';
       var finalSrc = imgRe.test(href) ? href : src;
-      if (!finalSrc) continue;
-      if (!imgRe.test(finalSrc) && finalSrc.indexOf('data:image/') !== 0) continue;
+      var finalOrig = imgRe.test(href) ? href : (orig || src);
+      if (!finalSrc && !finalOrig) continue;
       var rect = im.getBoundingClientRect();
-      if (im !== clickedImg && rect.width > 0 && rect.width < 36 && rect.height < 36) continue;
+      var nw = im.naturalWidth || 0;
+      if (im !== clickedImg && nw > 0 && nw < 40 && rect.width > 0 && rect.width < 40) continue;
       var cap = '';
       var blk = im.closest('.scp-image-block');
       if (blk) {
@@ -312,7 +367,7 @@ String buildReaderEnhancementsJs() {
       }
       if (!cap && im.alt) cap = im.alt.trim();
       if (im === clickedImg) targetIdx = items.length;
-      items.push({ src: finalSrc, caption: cap });
+      items.push({ src: finalSrc || finalOrig, origSrc: finalOrig || finalSrc, caption: cap });
     }
     if (!items.length) return false;
     postReader({ t: 'lightbox', index: targetIdx, items: items });
@@ -327,6 +382,7 @@ String buildReaderEnhancementsJs() {
     toggleAllCollapsibles: toggleAllCollapsibles,
     applyHighlights: applyHighlights,
     jumpHighlight: jumpHighlight,
+    accelerateImages: accelerateImages,
     openNativeLightbox: openNativeLightbox
   };
 })();

@@ -33,6 +33,7 @@ import '../../core/models/reading_highlight.dart';
 import '../../core/models/scp_item_model.dart';
 import '../../core/services/native_reader_bridge.dart';
 import '../user/reading_lists_page.dart';
+import 'footnote_popup.dart';
 import 'highlight_sheets.dart';
 import 'image_lightbox_page.dart';
 import 'quote_card_sheet.dart';
@@ -101,6 +102,7 @@ class _DetailPageState extends State<DetailPage> with WidgetsBindingObserver, Ro
   SelectionReport? get _sel => _selection.value; // 当前 WebView 选区(null=无菜单)
   final ValueNotifier<SelectionReport?> _selection =
       ValueNotifier(null); // 用 notifier 而非 setState:滚动跟随时不整页重建
+  final ValueNotifier<FootnoteReport?> _footnote = ValueNotifier(null);
   bool _routeSubscribed = false;
 
   @override
@@ -207,6 +209,7 @@ class _DetailPageState extends State<DetailPage> with WidgetsBindingObserver, Ro
     _findCtrl.dispose();
     _tocActive.dispose();
     _selection.dispose();
+    _footnote.dispose();
     // 离开阅读页时清除常亮窗口标志
     SystemFlags.setKeepScreenOn(false);
     if (PreferenceService.getFullScreen()) {
@@ -476,6 +479,10 @@ class _DetailPageState extends State<DetailPage> with WidgetsBindingObserver, Ro
 <!DOCTYPE html><html><head>
 $colorSchemeMeta
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=3,user-scalable=yes">
+<link rel="dns-prefetch" href="https://wsrv.nl">
+<link rel="preconnect" href="https://wsrv.nl" crossorigin>
+<link rel="dns-prefetch" href="https://scp-wiki-cn.wdfiles.com">
+<link rel="dns-prefetch" href="https://scp-wiki.wdfiles.com">
 $customFontFaces
 <style>
   * { -webkit-tap-highlight-color: transparent; box-sizing: border-box; }
@@ -1204,16 +1211,19 @@ window.__tocGo=function(id){
 };
 // ── 点击事件 ──
 document.addEventListener('click',function(e){
-  // 图片点击放大（仅当 img src 或所在 <a> href 指向图片时拦截，普通链接照常跳转）
-  if(e.target && e.target.tagName==='IMG'){
-    var im=e.target, src=im.currentSrc||im.src||'';
-    var la=im.closest('a'), href=la?(la.href||''):'';
-    var imgRe=/[.](png|jpe?g|gif|webp|bmp|svg)([?].*)?[\$]/i;
-    if(imgRe.test(src)||imgRe.test(href)){
+  // 图片点击放大（普通图文图片直接打开原生灯箱；仅当被 <a> 包裹且指向非图片网页链接时放行跳转）
+  var im = (e.target && e.target.tagName==='IMG') ? e.target : (e.target && e.target.closest ? e.target.closest('img') : null);
+  if(im && !im.closest('#toc, #_fnpop, #_lightbox, .page-rate-widget-box')){
+    var src=im.currentSrc||im.src||im.getAttribute('data-orig-src')||'';
+    var la=im.closest('a'), href=la?(la.getAttribute('href')||''):'';
+    var fullHref=la?(la.href||''):'';
+    var imgRe=/\\.(png|jpe?g|gif|webp|bmp|svg|avif)(\\?.*)?\$/i;
+    var isNonImageLink = !!(la && href && href!=='#' && href.indexOf('javascript:')!==0 && !imgRe.test(fullHref));
+    if(src && !isNonImageLink){
       e.preventDefault();e.stopPropagation();
       if(window.__readerExt && window.__readerExt.openNativeLightbox(im)) return;
       var box=document.createElement('div');box.id='_lightbox';
-      var big=document.createElement('img');big.src=imgRe.test(href)?href:src;
+      var big=document.createElement('img');big.src=imgRe.test(fullHref)?fullHref:src;
       box.appendChild(big);
       var blk=im.closest('.scp-image-block');
       if(blk){var cp=blk.querySelector('.scp-image-caption');
@@ -1281,13 +1291,31 @@ document.addEventListener('click',function(e){
   }
   // Rate widget clicks — no-op in WebView
   if(e.target.closest('.page-rate-widget-box')){e.preventDefault();return;}
-  // 脚注弹窗 — 显示在点击引用上方
+  // 脚注弹窗 — 交由 Flutter 双主题浮层渲染（完美适配默认主题 & 液态玻璃主题）
   var fr=e.target.closest('.footnoteref');
   if(fr){
     e.preventDefault();e.stopPropagation();
-    var id=fr.id.replace('footnoteref-','');
+    var id=(fr.id||'').replace('footnoteref-','');
     var fn=document.getElementById('footnote-'+id);
     if(fn){
+      if(window.Reader && Reader.postMessage){
+        var clone=fn.cloneNode(true);
+        var backA=clone.querySelector('a[href^="javascript"]');
+        if(backA) backA.remove();
+        var fnText=(clone.innerText||clone.textContent||'').replace(/^\\s*\\d+\\.\\s*/,'').trim();
+        var r=fr.getBoundingClientRect();
+        var vv=window.visualViewport;
+        var sc=vv?vv.scale:1, ox=vv?vv.offsetLeft:0, oy=vv?vv.offsetTop:0;
+        Reader.postMessage(JSON.stringify({
+          t:'footnote', num:id, text:fnText,
+          rect:{x:r.left,y:r.top,w:r.width,h:r.height}, scale:sc, ox:ox, oy:oy
+        }));
+        var closeFn=function(){
+          try{ Reader.postMessage(JSON.stringify({t:'footnote_clear'})); }catch(_){}
+        };
+        window.addEventListener('scroll', closeFn, {once:true, passive:true});
+        return;
+      }
       var pop=document.getElementById('_fnpop');
       if(!pop){
         pop=document.createElement('div');pop.id='_fnpop';
@@ -1319,7 +1347,8 @@ document.addEventListener('click',function(e){
       var popLeft=rect.left+rect.width/2-pw/2;
       popLeft=Math.max(8,Math.min(popLeft,vw-pw-8));
       pop.style.top=popTop+'px';pop.style.left=popLeft+'px';
-      pop.style.visibility='visible';\n    requestAnimationFrame(function(){pop.className='_fnpop show';});
+      pop.style.visibility='visible';
+      requestAnimationFrame(function(){pop.className='_fnpop show';});
     }
     return;
   }
@@ -1614,6 +1643,7 @@ $content
               if (it is Map && (it['src']?.toString().isNotEmpty ?? false))
                 LightboxImageItem(
                   src: it['src'].toString(),
+                  origSrc: (it['origSrc'] ?? '').toString(),
                   caption: (it['caption'] ?? '').toString(),
                 ),
           ];
@@ -1631,6 +1661,13 @@ $content
       case 'hl_click': // 点击正文划线高亮 → 编辑/删除批注
         final id = data['id']?.toString() ?? '';
         if (id.isNotEmpty) _onHighlightTapped(id);
+        break;
+      case 'footnote': // 双主题注释弹窗
+        final rep = FootnoteReport.tryParse(data);
+        if (mounted) _footnote.value = rep;
+        break;
+      case 'footnote_clear':
+        if (mounted && _footnote.value != null) _footnote.value = null;
         break;
     }
   }
@@ -2830,6 +2867,22 @@ $content
                           quick: _selectionQuick(),
                           items: _selectionItems(),
                           onAction: _handleSelectionAction,
+                        ),
+                      ),
+                      ValueListenableBuilder<FootnoteReport?>(
+                        valueListenable: _footnote,
+                        builder: (context, fn, _) => FootnotePopupHost(
+                          report: fn,
+                          bg: pal.bgColor,
+                          fg: pal.fgColor,
+                          border: pal.borderColor,
+                          dark: pal.isDarkTheme,
+                          onDismiss: () => _footnote.value = null,
+                          onCopy: (txt) async {
+                            await Clipboard.setData(ClipboardData(text: txt));
+                            _footnote.value = null;
+                            _snack('已复制注释内容');
+                          },
                         ),
                       ),
                       if (_readingPct > 0)
