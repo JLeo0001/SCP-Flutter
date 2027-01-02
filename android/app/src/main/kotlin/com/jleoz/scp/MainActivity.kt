@@ -11,6 +11,7 @@ import android.provider.MediaStore
 import android.view.ActionMode
 import android.view.KeyEvent
 import android.view.WindowManager
+import android.webkit.CookieManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -84,6 +85,48 @@ class MainActivity : FlutterActivity() {
                 }
             }
 
+
+
+        // WebView Cookie 读取通道（可读取 HttpOnly 的 WIKIDOT_SESSION_ID 等登录凭证）
+        MethodChannel(messenger, "scp_app/webview_cookies")
+            .setMethodCallHandler { call, result ->
+                val cm = CookieManager.getInstance()
+                when (call.method) {
+                    "getCookies" -> {
+                        try {
+                            cm.flush()
+                            val urls = call.argument<List<String>>("urls") ?: emptyList()
+                            val merged = LinkedHashMap<String, String>()
+                            for (u in urls) {
+                                val raw = cm.getCookie(u) ?: continue
+                                for (part in raw.split(";")) {
+                                    val trimmed = part.trim()
+                                    val eq = trimmed.indexOf('=')
+                                    if (eq > 0) {
+                                        val k = trimmed.substring(0, eq).trim()
+                                        val v = trimmed.substring(eq + 1).trim()
+                                        if (k.isNotEmpty()) merged[k] = v
+                                    }
+                                }
+                            }
+                            val header = merged.entries.joinToString("; ") { "${it.key}=${it.value}" }
+                            result.success(header)
+                        } catch (e: Throwable) {
+                            result.success("")
+                        }
+                    }
+                    "clearCookies" -> {
+                        try {
+                            cm.removeAllCookies(null)
+                            cm.flush()
+                            result.success(true)
+                        } catch (_: Throwable) {
+                            result.success(false)
+                        }
+                    }
+                    else -> result.notImplemented()
+                }
+            }
 
         // 音量键翻屏通道
         val keysCh = MethodChannel(messenger, "scp_app/reader_keys")

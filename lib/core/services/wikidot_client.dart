@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:html/dom.dart' as dom;
 import 'package:html/parser.dart' as html_parser;
+import 'native_reader_bridge.dart';
 import 'preference_service.dart';
 import '../constants.dart';
 
@@ -980,16 +981,31 @@ class WikidotClient {
     String pagePath, {
     String? knownThreadUrl,
   }) async {
-    final cookie = PreferenceService.getCookie().trim();
+    // 优先合并 Android WebView CookieManager 中的完整 Cookie（含 HttpOnly 的 WIKIDOT_SESSION_ID）
+    final savedCookie = PreferenceService.getCookie().trim();
+    final liveWebViewCookie = await NativeReaderBridge.getWebViewCookies(const [
+      'https://www.wikidot.com/',
+      'http://www.wikidot.com/',
+      'https://scp-wiki-cn.wikidot.com/',
+      'http://scp-wiki-cn.wikidot.com/',
+    ]);
+    final cookie = NativeReaderBridge.mergeCookieStrings([
+      savedCookie,
+      liveWebViewCookie,
+    ]);
     if (cookie.isEmpty) {
       return const DiscussionFetchResult(
         status: DiscussionFetchStatus.loginRequired,
       );
     }
+    if (liveWebViewCookie.isNotEmpty && cookie != savedCookie) {
+      PreferenceService.setCookie(cookie);
+    }
 
     final authHeaders = <String, String>{
       ..._headers,
       'Cookie': cookie,
+      'Referer': 'https://scp-wiki-cn.wikidot.com/',
     };
 
     String? threadPath = knownThreadUrl?.trim();
@@ -1039,21 +1055,44 @@ class WikidotClient {
         );
       }
 
-      final doc = html_parser.parse(threadHtml);
-      // 检查是否登录态失效或未登录拦截
-      final loginStatusText = doc.querySelector('#login-status')?.text ?? '';
-      final bodyText = doc.body?.text ?? '';
-      final looksLoggedOut = loginStatusText.contains('登入') ||
-          loginStatusText.contains('Sign in') ||
-          bodyText.contains('只有网站成员可以查看') ||
-          bodyText.contains('请先登录') ||
-          bodyText.contains('must be logged in');
+      var doc = html_parser.parse(threadHtml);
+      bool isDocLoggedOut(dynamic d) {
+        final hasSignInBtn =
+            d.querySelector('#login-status .login-status-sign-in') != null;
+        final loginText = (d.querySelector('#login-status')?.text ?? '').toString();
+        final hasLoggedInUser =
+            d.querySelector('#login-status .printuser') != null;
+        if (hasLoggedInUser) return false;
+        return hasSignInBtn ||
+            loginText.contains('登入') ||
+            loginText.contains('Sign in');
+      }
 
-      final postNodes = doc.querySelectorAll('.thread-container .post-container, .post');
-      if (postNodes.isEmpty && looksLoggedOut) {
+      var postNodes =
+          doc.querySelectorAll('#thread-container-posts .post, .thread-container .post, .post-container > .post');
+      // 若 https 通道未带上会话（部分站点会话仅在 http 生效），回退尝试 http 通道
+      if (postNodes.isEmpty && isDocLoggedOut(doc)) {
+        final httpHtml = await _tryFetch(
+          'http://scp-wiki-cn.wikidot.com$normalizedThread',
+          authHeaders,
+          15,
+        );
+        if (httpHtml != null) {
+          final httpDoc = html_parser.parse(httpHtml);
+          final httpPosts = httpDoc.querySelectorAll(
+            '#thread-container-posts .post, .thread-container .post, .post-container > .post',
+          );
+          if (httpPosts.isNotEmpty || !isDocLoggedOut(httpDoc)) {
+            doc = httpDoc;
+            postNodes = httpPosts;
+          }
+        }
+      }
+
+      if (postNodes.isEmpty && isDocLoggedOut(doc)) {
         return DiscussionFetchResult(
           status: DiscussionFetchStatus.sessionExpired,
-          threadUrl: 'https://$activeDomain$normalizedThread',
+          threadUrl: 'https://scp-wiki-cn.wikidot.com$normalizedThread',
         );
       }
 
@@ -1130,16 +1169,21 @@ class WikidotClient {
     String path,
     Map<String, String> headers,
   ) async {
-    // 讨论区优先走官方主站（Cookie 绑在 wikidot.com 域名上），失败再回退其它镜像
-    final domains = <String>[
-      'scp-wiki-cn.wikidot.com',
-      for (final d in _orderedCandidates())
-        if (d != 'scp-wiki-cn.wikidot.com') d,
+    final cleanPath = path.startsWith('/') ? path : '/$path';
+    // 讨论区必须优先走官方主站（Cookie 绑在 wikidot.com 域名上），同时兼容 https/http
+    final urls = <String>[
+      'https://scp-wiki-cn.wikidot.com$cleanPath',
+      'http://scp-wiki-cn.wikidot.com$cleanPath',
     ];
-    for (final domain in domains) {
-      await _rateLimitForDomain(domain);
-      final url = _pageUrl(domain, path);
-      final html = await _tryFetch(url, headers, 14);
+    for (final url in urls) {
+      await _rateLimitForDomain('scp-wiki-cn.wikidot.com');
+      final html = await _tryFetch(url, headers, 15);
+      if (html != null) return html;
+    }
+    for (final d in _orderedCandidates()) {
+      if (d == 'scp-wiki-cn.wikidot.com') continue;
+      await _rateLimitForDomain(d);
+      final html = await _tryFetch(_pageUrl(d, cleanPath), headers, 12);
       if (html != null) return html;
     }
     return null;

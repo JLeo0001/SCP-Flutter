@@ -16,6 +16,7 @@ import '../../core/theme/app_motion.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/hig_layout.dart';
 import '../../core/theme/liquid_glass.dart';
+import '../../core/services/native_reader_bridge.dart';
 import '../../core/services/preference_service.dart';
 import '../../core/services/database_helper.dart';
 import '../../core/utils/route_observer.dart';
@@ -813,6 +814,7 @@ class _UserPageState extends State<UserPage>
     );
     if (action == 'logout') {
       await PreferenceService.clearWikidotSession();
+      await NativeReaderBridge.clearWebViewCookies();
       if (mounted) {
         setState(() {});
         ScaffoldMessenger.of(context).showSnackBar(

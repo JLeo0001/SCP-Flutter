@@ -205,4 +205,47 @@ class NativeReaderBridge {
       }
     } catch (_) {}
   }
+
+  static const MethodChannel _cookieChannel =
+      MethodChannel('scp_app/webview_cookies');
+
+  /// 读取 Android WebView CookieManager 完整 Cookie（包含 HttpOnly 的 WIKIDOT_SESSION_ID）
+  static Future<String> getWebViewCookies(List<String> urls) async {
+    if (kIsWeb || !Platform.isAndroid) return '';
+    try {
+      final res = await _cookieChannel.invokeMethod<String>(
+        'getCookies',
+        {'urls': urls},
+      );
+      return (res ?? '').trim();
+    } catch (_) {
+      return '';
+    }
+  }
+
+  /// 清空 Android WebView Cookie（退出 Wikidot 登录时调用）
+  static Future<void> clearWebViewCookies() async {
+    if (kIsWeb || !Platform.isAndroid) return;
+    try {
+      await _cookieChannel.invokeMethod('clearCookies');
+    } catch (_) {}
+  }
+
+  /// 合并多段 Cookie 字符串（后者覆盖同名键）
+  static String mergeCookieStrings(List<String> sources) {
+    final map = <String, String>{};
+    for (final src in sources) {
+      if (src.trim().isEmpty) continue;
+      for (final part in src.split(';')) {
+        final t = part.trim();
+        final eq = t.indexOf('=');
+        if (eq > 0) {
+          final k = t.substring(0, eq).trim();
+          final v = t.substring(eq + 1).trim();
+          if (k.isNotEmpty) map[k] = v;
+        }
+      }
+    }
+    return map.entries.map((e) => '${e.key}=${e.value}').join('; ');
+  }
 }

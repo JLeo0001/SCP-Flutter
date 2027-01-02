@@ -195,7 +195,15 @@ class _DiscussionSheetState extends State<DiscussionSheet> {
       return lg.GlassContainer(
         useOwnLayer: true,
         shape: const lg.LiquidRoundedSuperellipse(borderRadius: 24),
-        child: inner,
+        child: Container(
+          decoration: BoxDecoration(
+            color: isDark
+                ? Colors.black.withValues(alpha: 0.42)
+                : Colors.white.withValues(alpha: 0.62),
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+          ),
+          child: inner,
+        ),
       );
     }
 

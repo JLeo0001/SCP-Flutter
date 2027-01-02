@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
+import '../../core/services/native_reader_bridge.dart';
 import '../../core/services/preference_service.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/liquid_glass.dart';
@@ -58,7 +59,17 @@ class _WikidotLoginPageState extends State<WikidotLoginPage> {
       final rawCookie = await _controller.runJavaScriptReturningResult(
         'document.cookie || ""',
       );
-      final cookieStr = _unquoteJs(rawCookie.toString()).trim();
+      final jsCookie = _unquoteJs(rawCookie.toString()).trim();
+      final nativeCookie = await NativeReaderBridge.getWebViewCookies(const [
+        'https://www.wikidot.com/',
+        'http://www.wikidot.com/',
+        'https://scp-wiki-cn.wikidot.com/',
+        'http://scp-wiki-cn.wikidot.com/',
+      ]);
+      final cookieStr = NativeReaderBridge.mergeCookieStrings([
+        jsCookie,
+        nativeCookie,
+      ]);
 
       final rawUser = await _controller.runJavaScriptReturningResult('''
         (function(){
@@ -68,9 +79,10 @@ class _WikidotLoginPageState extends State<WikidotLoginPage> {
       ''');
       final username = _unquoteJs(rawUser.toString()).trim();
 
-      final hasSession = cookieStr.contains('WIKIDOT_SESSION_ID') ||
-          cookieStr.contains('wikidot_udsession') ||
-          (username.isNotEmpty && cookieStr.isNotEmpty);
+      final hasAuthCookie = cookieStr.contains('WIKIDOT_SESSION_ID') ||
+          cookieStr.contains('wikidot_udsession');
+      final hasSession = hasAuthCookie ||
+          (username.isNotEmpty && cookieStr.isNotEmpty && _currentUrl.contains('scp-wiki-cn.wikidot.com'));
 
       if (hasSession) {
         _captured = true;
