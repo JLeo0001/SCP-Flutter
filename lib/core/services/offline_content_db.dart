@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
@@ -625,126 +626,306 @@ class OfflineContentDb {
     }
   }
 
-  /// 流式下载离线数据库（实时校验 SQLite 文件头，支持取消与明确错误诊断）
+  static const List<int> _sqliteMagic = [
+    0x53, 0x51, 0x4c, 0x69, 0x74, 0x65, 0x20, 0x66,
+    0x6f, 0x72, 0x6d, 0x61, 0x74, 0x20, 0x33, 0x00,
+  ];
+
+  static bool _matchesSqliteMagic(List<int> bytes) {
+    if (bytes.length < 16) return false;
+    for (int i = 0; i < 16; i++) {
+      if (bytes[i] != _sqliteMagic[i]) return false;
+    }
+    return true;
+  }
+
+  /// 查询是否存在未完成的断点续传临时文件（返回已下载字节数，无则返回 0）
+  static Future<int> getPendingDownloadBytes(String destPath) async {
+    try {
+      final f = File('$destPath.part');
+      if (!await f.exists()) return 0;
+      final len = await f.length();
+      if (len < 16) return 0;
+      final raf = await f.open(mode: FileMode.read);
+      final head = await raf.read(16);
+      await raf.close();
+      return _matchesSqliteMagic(head) ? len : 0;
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  /// 清理未完成的断点续传临时文件
+  static Future<void> clearPendingDownload(String destPath) async {
+    for (final p in ['$destPath.part', '$destPath.part.key']) {
+      try {
+        final f = File(p);
+        if (await f.exists()) await f.delete();
+      } catch (_) {}
+    }
+  }
+
+  /// 清洗冗长异常文案（隐藏超长 GitHub SAS 签名 URL，给出清晰中文诊断）
+  static String formatDownloadError(Object e) {
+    final s = e.toString();
+    final lower = s.toLowerCase();
+    if (lower.contains('connection refused') || lower.contains('errno = 111')) {
+      return '当前下载源连接被拒绝（可能被国内网络阻断或临时失效）';
+    }
+    if (lower.contains('failed host lookup') || lower.contains('nodename')) {
+      return '下载源域名解析失败，请检查网络或切换下载源';
+    }
+    if (lower.contains('connection closed while receiving data') ||
+        lower.contains('connection reset by peer') ||
+        lower.contains('broken pipe')) {
+      return '下载中途连接被断开（已保留进度，可点击继续断点续传）';
+    }
+    if (e is TimeoutException || lower.contains('timed out')) {
+      return '下载响应超时（已保留进度，可点击继续断点续传）';
+    }
+    if (lower.contains('handshake') || lower.contains('certificate')) {
+      return 'SSL/TLS 安全握手失败，请切换下载源重试';
+    }
+    // 去掉 uri=https://... 超长参数
+    final cleaned = s.replaceAll(RegExp(r',?\s*uri=https?://\S+'), '').trim();
+    return cleaned.length > 140 ? '${cleaned.substring(0, 140)}...' : cleaned;
+  }
+
+  /// 判断是否属于“节点本身不可达”的快速失败（适合立即切换备用镜像源）
+  static bool _isUnreachableError(Object e) {
+    final lower = e.toString().toLowerCase();
+    return lower.contains('connection refused') ||
+        lower.contains('errno = 111') ||
+        lower.contains('failed host lookup') ||
+        lower.contains('network is unreachable') ||
+        lower.contains('handshake');
+  }
+
+  /// 流式下载离线数据库（支持 HTTP Range 断点续传、断流自动重连、SQLite 头部校验）
   static Future<String?> download({
     required String url,
     required String destPath,
+    String? resumeKey,
     void Function(int received, int total)? onProgress,
+    void Function(String status)? onStatus,
     bool Function()? isCancelled,
     void Function(String error)? onError,
+    int maxRetries = 8,
   }) async {
-    final client = http.Client();
+    final file = File(destPath);
     final tempFile = File('$destPath.part');
-    IOSink? sink;
-    try {
-      final file = File(destPath);
-      await file.parent.create(recursive: true);
-      if (await tempFile.exists()) {
-        await tempFile.delete();
+    final keyFile = File('$destPath.part.key');
+    final effectiveKey = (resumeKey ?? url).trim();
+
+    await file.parent.create(recursive: true);
+
+    // 检查是否可从已有 .part 断点续传
+    int received = 0;
+    if (await tempFile.exists()) {
+      final savedKey =
+          await keyFile.exists() ? (await keyFile.readAsString()).trim() : '';
+      final existingLen = await tempFile.length();
+      bool validHeader = false;
+      if (existingLen >= 16 && (savedKey.isEmpty || savedKey == effectiveKey)) {
+        try {
+          final raf = await tempFile.open(mode: FileMode.read);
+          final head = await raf.read(16);
+          await raf.close();
+          validHeader = _matchesSqliteMagic(head);
+        } catch (_) {}
       }
+      if (validHeader) {
+        received = existingLen;
+      } else {
+        await clearPendingDownload(destPath);
+      }
+    }
+    await keyFile.writeAsString(effectiveKey, flush: true);
 
-      final request = http.Request('GET', Uri.parse(url));
-      request.headers['User-Agent'] =
-          'Mozilla/5.0 (Linux; Android 14) SCP-Flutter/1.0';
-      request.followRedirects = true;
-      request.maxRedirects = 8;
+    int total = -1;
+    int attempt = 0;
 
-      final streamed = await client
-          .send(request)
-          .timeout(const Duration(seconds: 30));
-
-      if (streamed.statusCode < 200 || streamed.statusCode >= 300) {
-        if (streamed.statusCode == 404) {
-          onError?.call(
-            'HTTP 404（目标 Release 中未找到离线库文件，请确认仓库已发布 offline-db 或手动填写直链）',
-          );
-        } else {
-          onError?.call('HTTP ${streamed.statusCode}（当前下载源暂不可用，请切换下载源重试）');
-        }
+    while (true) {
+      if (isCancelled?.call() == true) {
+        onError?.call('已暂停下载（已保留本地进度，下次可继续断点续传）');
         return null;
       }
 
-      final total = streamed.contentLength ?? -1;
-      final writeSink = tempFile.openWrite();
-      sink = writeSink;
-      int received = 0;
-      final headerBuf = <int>[];
-      const sqliteMagic = [
-        0x53, 0x51, 0x4c, 0x69, 0x74, 0x65, 0x20, 0x66,
-        0x6f, 0x72, 0x6d, 0x61, 0x74, 0x20, 0x33, 0x00,
-      ];
+      final client = http.Client();
+      IOSink? sink;
+      try {
+        final request = http.Request('GET', Uri.parse(url));
+        request.headers['User-Agent'] =
+            'Mozilla/5.0 (Linux; Android 14) SCP-Flutter/1.0';
+        request.headers['Accept-Encoding'] = 'identity';
+        if (received > 0) {
+          request.headers['Range'] = 'bytes=$received-';
+        }
+        request.followRedirects = true;
+        request.maxRedirects = 8;
 
-      await for (final chunk in streamed.stream) {
-        if (isCancelled?.call() == true) {
-          await writeSink.close();
-          sink = null;
-          if (await tempFile.exists()) await tempFile.delete();
-          onError?.call('已取消下载');
+        final streamed = await client
+            .send(request)
+            .timeout(const Duration(seconds: 30));
+
+        // 处理 416 Range Not Satisfiable（可能已下完或远端文件变更）
+        if (streamed.statusCode == 416 && received > 0) {
+          final cr = streamed.headers['content-range'] ?? '';
+          final m = RegExp(r'/(\d+)$').firstMatch(cr);
+          final remoteTotal = m != null ? int.tryParse(m.group(1)!) : null;
+          if (remoteTotal != null && received == remoteTotal) {
+            total = remoteTotal;
+            break;
+          }
+          // 远端大小不一致，重置重新下载
+          received = 0;
+          await clearPendingDownload(destPath);
+          await keyFile.writeAsString(effectiveKey, flush: true);
+          continue;
+        }
+
+        if (streamed.statusCode != 200 && streamed.statusCode != 206) {
+          if (streamed.statusCode == 404) {
+            onError?.call(
+              'HTTP 404（目标 Release 中未找到离线库文件，请切换下载源或填写直链）',
+            );
+          } else {
+            onError?.call('HTTP ${streamed.statusCode}（当前下载源暂不可用）');
+          }
           return null;
         }
-        if (headerBuf.length < 16) {
-          final need = 16 - headerBuf.length;
-          headerBuf.addAll(chunk.take(need));
-          if (headerBuf.length == 16) {
-            bool isSqlite = true;
-            for (int i = 0; i < 16; i++) {
-              if (headerBuf[i] != sqliteMagic[i]) {
-                isSqlite = false;
-                break;
-              }
-            }
-            if (!isSqlite) {
+
+        FileMode openMode;
+        if (streamed.statusCode == 206 && received > 0) {
+          openMode = FileMode.append;
+          final cr = streamed.headers['content-range'] ?? '';
+          final m = RegExp(r'bytes\s+\d+-\d+/(\d+)').firstMatch(cr);
+          if (m != null) {
+            total = int.tryParse(m.group(1)!) ?? total;
+          } else if ((streamed.contentLength ?? -1) > 0) {
+            total = received + streamed.contentLength!;
+          }
+        } else {
+          // 服务端返回 200（不支持 Range 或首次下载），从头写入
+          received = 0;
+          openMode = FileMode.write;
+          total = streamed.contentLength ?? -1;
+        }
+
+        final writeSink = tempFile.openWrite(mode: openMode);
+        sink = writeSink;
+        final headerBuf = <int>[];
+        final needHeaderCheck = received == 0;
+
+        if (received > 0) {
+          onProgress?.call(received, total);
+        }
+
+        // 每块设置 30 秒超时，避免代理卡死无响应
+        await for (final chunk
+            in streamed.stream.timeout(const Duration(seconds: 30))) {
+          if (isCancelled?.call() == true) {
+            await writeSink.flush();
+            await writeSink.close();
+            sink = null;
+            onError?.call('已暂停下载（已保留本地进度，下次可继续断点续传）');
+            return null;
+          }
+          if (needHeaderCheck && headerBuf.length < 16) {
+            final need = 16 - headerBuf.length;
+            headerBuf.addAll(chunk.take(need));
+            if (headerBuf.length == 16 && !_matchesSqliteMagic(headerBuf)) {
               await writeSink.close();
               sink = null;
-              if (await tempFile.exists()) await tempFile.delete();
+              await clearPendingDownload(destPath);
               onError?.call(
-                '下载源返回的不是有效 SQLite 离线库文件（可能是代理错误页或链接指向了非 .db 资产），请切换下载源重试',
+                '下载源返回的不是有效 SQLite 离线库文件（可能是代理错误页），请切换下载源重试',
               );
               return null;
             }
           }
+          writeSink.add(chunk);
+          received += chunk.length;
+          onProgress?.call(received, total);
         }
-        writeSink.add(chunk);
-        received += chunk.length;
-        onProgress?.call(received, total);
-      }
 
-      await writeSink.flush();
-      await writeSink.close();
-      sink = null;
+        await writeSink.flush();
+        await writeSink.close();
+        sink = null;
 
-      if (received < 1024) {
-        if (await tempFile.exists()) await tempFile.delete();
-        onError?.call('下载文件不完整，请切换下载源重试');
+        // 若已知总字节数且未下完（服务端提前 EOF），走断点续传重试
+        if (total > 0 && received < total) {
+          if (attempt < maxRetries) {
+            attempt++;
+            final waitSec = attempt <= 2 ? 2 : (attempt <= 5 ? 3 : 5);
+            onStatus?.call('连接提前断开，${waitSec}秒后自动断点续传 ($attempt/$maxRetries)...');
+            await Future<void>.delayed(Duration(seconds: waitSec));
+            continue;
+          }
+          onError?.call('下载中途多次断开（已保留进度，可稍后点击继续断点续传）');
+          return null;
+        }
+
+        break;
+      } catch (e) {
+        debugPrint('OfflineContentDb.download attempt=$attempt error: $e');
+        try {
+          await sink?.flush();
+          await sink?.close();
+        } catch (_) {}
+        sink = null;
+
+        // 若 0 字节且节点不可达（如 Connection refused），立即返回以便调用方切换备用源
+        if (received == 0 && _isUnreachableError(e)) {
+          onError?.call(formatDownloadError(e));
+          return null;
+        }
+
+        if (isCancelled?.call() == true) {
+          onError?.call('已暂停下载（已保留本地进度，下次可继续断点续传）');
+          return null;
+        }
+
+        if (attempt < maxRetries) {
+          attempt++;
+          final waitSec = attempt <= 2 ? 2 : (attempt <= 5 ? 3 : 5);
+          onStatus?.call('连接中断，${waitSec}秒后自动断点续传 ($attempt/$maxRetries)...');
+          await Future<void>.delayed(Duration(seconds: waitSec));
+          continue;
+        }
+
+        onError?.call(formatDownloadError(e));
         return null;
+      } finally {
+        try {
+          await sink?.close();
+        } catch (_) {}
+        client.close();
       }
-
-      // 关闭旧连接后再替换目标文件
-      await close();
-      if (await file.exists()) {
-        await file.delete();
-      }
-      await tempFile.rename(destPath);
-
-      final ok = await loadFromPath(destPath);
-      if (!ok) {
-        onError?.call('离线库校验失败，文件可能已损坏');
-        return null;
-      }
-      return destPath;
-    } catch (e) {
-      debugPrint('OfflineContentDb.download error: $e');
-      onError?.call('网络异常: $e');
-      return null;
-    } finally {
-      try {
-        await sink?.close();
-      } catch (_) {}
-      try {
-        if (await tempFile.exists()) await tempFile.delete();
-      } catch (_) {}
-      client.close();
     }
+
+    // 最终完整性检查与原子替换
+    if (!await tempFile.exists() || await tempFile.length() < 1024) {
+      await clearPendingDownload(destPath);
+      onError?.call('下载文件不完整，请切换下载源重试');
+      return null;
+    }
+
+    await close();
+    if (await file.exists()) {
+      await file.delete();
+    }
+    await tempFile.rename(destPath);
+    if (await keyFile.exists()) {
+      await keyFile.delete();
+    }
+
+    final ok = await loadFromPath(destPath);
+    if (!ok) {
+      onError?.call('离线库校验失败，文件可能已损坏，请重新下载');
+      return null;
+    }
+    return destPath;
   }
 
   // ═══════════════════════════════════════════

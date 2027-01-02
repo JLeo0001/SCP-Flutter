@@ -37,6 +37,7 @@ class _DownloadPageState extends State<DownloadPage> {
   bool _isDownloading = false;
   bool _resolvingRelease = false;
   bool _cancelDownload = false;
+  int _pendingPartBytes = 0;
 
   // 运行时页面缓存与数据库维护
   int _pageCacheCount = 0;
@@ -84,12 +85,20 @@ class _DownloadPageState extends State<DownloadPage> {
     final size = await OfflineContentDb.dbFileSize;
     final buildTime = OfflineContentDb.buildTime;
     final imgStats = await ImageCacheService.instance.getStats();
+    int pendingBytes = 0;
+    try {
+      final docDir = await getApplicationDocumentsDirectory();
+      pendingBytes = await OfflineContentDb.getPendingDownloadBytes(
+        '${docDir.path}/offline_content.db',
+      );
+    } catch (_) {}
     if (mounted) {
       setState(() {
         _offlineLoaded = loaded;
         _offlinePages = pages;
         _offlineSize = size;
         _offlineBuildTime = buildTime;
+        _pendingPartBytes = pendingBytes;
         _imgCacheEnabled = PreferenceService.getImageCacheEnabled();
         _imgCacheMaxMb = PreferenceService.getImageCacheMaxMb();
         _imgStats = imgStats;
@@ -185,7 +194,6 @@ class _DownloadPageState extends State<DownloadPage> {
     }
     if (!mounted) return;
 
-    final resolvedUrl = asset.resolvedUrl(source);
     final sizeText = asset.sizeBytes != null && asset.sizeBytes! > 0
         ? _formatSize(asset.sizeBytes!)
         : '未知（连接后获取）';
@@ -238,17 +246,25 @@ class _DownloadPageState extends State<DownloadPage> {
       return;
     }
 
-    String targetUrl = resolvedUrl;
     if (action == 'custom') {
       final custom = await _promptCustomUrl(asset.rawDownloadUrl);
       if (custom == null || custom.isEmpty) {
         if (mounted) setState(() => _offlineMsg = '');
         return;
       }
-      targetUrl = custom;
+      await _startDownloadWithFailover(
+        rawUrl: custom,
+        isCustomUrl: true,
+        resumeKey: custom,
+      );
+      return;
     }
 
-    await _startDownloadUrl(targetUrl, sourceLabel: source.name);
+    await _startDownloadWithFailover(
+      rawUrl: asset.rawDownloadUrl,
+      isCustomUrl: false,
+      resumeKey: asset.rawDownloadUrl,
+    );
   }
 
   Future<String?> _promptCustomUrl(String initialUrl) async {
@@ -284,59 +300,121 @@ class _DownloadPageState extends State<DownloadPage> {
     return res;
   }
 
-  Future<void> _startDownloadUrl(
-    String url, {
-    required String sourceLabel,
+  Future<void> _startDownloadWithFailover({
+    required String rawUrl,
+    required bool isCustomUrl,
+    required String resumeKey,
   }) async {
     _cancelDownload = false;
+    final selected = UpdateService.instance.selectedSource;
+    final candidates = isCustomUrl
+        ? <UpdateDownloadSource>[
+            const UpdateDownloadSource(
+              id: 'custom',
+              name: '自定义直链',
+              displayUrl: '',
+              proxyPrefix: '',
+            ),
+          ]
+        : <UpdateDownloadSource>[
+            selected,
+            for (final s in UpdateService.downloadSources)
+              if (s.id != selected.id) s,
+          ];
+
     setState(() {
       _isDownloading = true;
       _downloadProgress = 0;
-      _offlineMsg = '正在连接 $sourceLabel...';
+      _offlineMsg = '正在连接 ${candidates.first.name}...';
     });
 
-    String? downloadError;
-    int lastUiMs = 0;
-    int lastBytes = 0;
-    final startMs = DateTime.now().millisecondsSinceEpoch;
+    final docDir = await getApplicationDocumentsDirectory();
+    final destPath = '${docDir.path}/offline_content.db';
+
+    String? lastError;
+    String? completedPath;
+
     try {
-      final docDir = await getApplicationDocumentsDirectory();
-      final destPath = '${docDir.path}/offline_content.db';
+      for (int idx = 0; idx < candidates.length; idx++) {
+        if (_cancelDownload) break;
+        final srcItem = candidates[idx];
+        final reqUrl = isCustomUrl ? rawUrl : srcItem.apply(rawUrl);
 
-      final path = await OfflineContentDb.download(
-        url: url,
-        destPath: destPath,
-        isCancelled: () => _cancelDownload,
-        onError: (err) => downloadError = err,
-        onProgress: (received, total) {
-          final now = DateTime.now().millisecondsSinceEpoch;
-          if (now - lastUiMs < 220 && (total <= 0 || received < total)) return;
-          final dtMs = (now - (lastUiMs == 0 ? startMs : lastUiMs)).clamp(1, 60000);
-          final speedBps = ((received - lastBytes) * 1000 / dtMs).round();
-          lastUiMs = now;
-          lastBytes = received;
-          if (mounted) {
-            setState(() {
-              _downloadProgress =
-                  total > 0 ? (received / total).clamp(0.0, 1.0) : 0;
-              final pct = total > 0
-                  ? ' (${(_downloadProgress * 100).toStringAsFixed(1)}%)'
-                  : '';
-              final spd = speedBps > 0 ? ' · ${_formatSize(speedBps)}/s' : '';
-              _offlineMsg = total > 0
-                  ? '下载中 ${_formatSize(received)} / ${_formatSize(total)}$pct$spd'
-                  : '下载中 ${_formatSize(received)}$spd';
-            });
+        if (idx > 0 && mounted) {
+          setState(() {
+            _offlineMsg = '当前源不可用，正在切换至 ${srcItem.name}...';
+          });
+        }
+
+        int lastUiMs = 0;
+        int lastBytes = 0;
+        int maxReceivedThisTry = 0;
+        final startMs = DateTime.now().millisecondsSinceEpoch;
+        String? attemptErr;
+
+        final path = await OfflineContentDb.download(
+          url: reqUrl,
+          destPath: destPath,
+          resumeKey: resumeKey,
+          isCancelled: () => _cancelDownload,
+          onError: (err) => attemptErr = err,
+          onStatus: (status) {
+            if (mounted) {
+              setState(() => _offlineMsg = '[${srcItem.name}] $status');
+            }
+          },
+          onProgress: (received, total) {
+            if (received > maxReceivedThisTry) maxReceivedThisTry = received;
+            final now = DateTime.now().millisecondsSinceEpoch;
+            if (now - lastUiMs < 220 && (total <= 0 || received < total)) return;
+            final dtMs =
+                (now - (lastUiMs == 0 ? startMs : lastUiMs)).clamp(1, 60000);
+            final delta = received - lastBytes;
+            final speedBps = delta > 0 ? (delta * 1000 / dtMs).round() : 0;
+            lastUiMs = now;
+            lastBytes = received;
+            if (mounted) {
+              setState(() {
+                _downloadProgress =
+                    total > 0 ? (received / total).clamp(0.0, 1.0) : 0;
+                final pct = total > 0
+                    ? ' (${(_downloadProgress * 100).toStringAsFixed(1)}%)'
+                    : '';
+                final spd = speedBps > 0 ? ' · ${_formatSize(speedBps)}/s' : '';
+                _offlineMsg = total > 0
+                    ? '[${srcItem.name}] ${_formatSize(received)} / ${_formatSize(total)}$pct$spd'
+                    : '[${srcItem.name}] 已下载 ${_formatSize(received)}$spd';
+              });
+            }
+          },
+        );
+
+        if (path != null) {
+          completedPath = path;
+          // 若自动切换到了可用的备用源，同步记住该源
+          if (!isCustomUrl && srcItem.id != selected.id) {
+            UpdateService.instance.selectSource(srcItem.id);
           }
-        },
-      );
+          break;
+        }
 
-      if (path != null && mounted) {
+        lastError = attemptErr;
+        // 如果已取消，或已经下了一部分数据且重试耗尽，保留进度停止轮询
+        if (_cancelDownload || maxReceivedThisTry > 0) {
+          break;
+        }
+      }
+
+      final pendingBytes =
+          await OfflineContentDb.getPendingDownloadBytes(destPath);
+
+      if (completedPath != null && mounted) {
         await _backend.loadOfflineDb(destPath);
         final size = await OfflineContentDb.dbFileSize;
         if (mounted) {
           setState(() {
             _isDownloading = false;
+            _pendingPartBytes = 0;
             _offlineMsg = '✅ 下载并加载成功！';
             _offlineLoaded = true;
             _offlinePages = OfflineContentDb.totalPages;
@@ -347,16 +425,22 @@ class _DownloadPageState extends State<DownloadPage> {
       } else if (mounted) {
         setState(() {
           _isDownloading = false;
+          _pendingPartBytes = pendingBytes;
           _offlineMsg = _cancelDownload
-              ? '已取消下载'
-              : '❌ ${downloadError ?? "下载失败，请尝试切换其他下载源"}';
+              ? (pendingBytes > 0
+                  ? '已暂停下载（已保留 ${_formatSize(pendingBytes)}，下次点击可断点续传）'
+                  : '已取消下载')
+              : '❌ ${lastError ?? "所有下载源均暂不可用，请检查网络或手动填写直链"}';
         });
       }
     } catch (e) {
+      final pendingBytes =
+          await OfflineContentDb.getPendingDownloadBytes(destPath);
       if (mounted) {
         setState(() {
           _isDownloading = false;
-          _offlineMsg = '❌ 下载失败: $e';
+          _pendingPartBytes = pendingBytes;
+          _offlineMsg = '❌ ${OfflineContentDb.formatDownloadError(e)}';
         });
       }
     }
@@ -619,7 +703,9 @@ class _DownloadPageState extends State<DownloadPage> {
                           child: AppGlassFilledButton(
                             label: _resolvingRelease
                                 ? '解析版本中...'
-                                : (_offlineLoaded ? '更新离线库' : '下载离线库'),
+                                : (_pendingPartBytes > 0
+                                    ? '继续下载'
+                                    : (_offlineLoaded ? '更新离线库' : '下载离线库')),
                             icon: Icons.download,
                             onPressed:
                                 _resolvingRelease ? null : _downloadOfflineDb,
@@ -636,6 +722,38 @@ class _DownloadPageState extends State<DownloadPage> {
                         ),
                       ],
                     ),
+                    if (_pendingPartBytes > 0) ...[
+                      const SizedBox(height: 6),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              '检测到未完成进度：${_formatSize(_pendingPartBytes)}（支持断点续传）',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: cs.primary,
+                              ),
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: () async {
+                              final docDir =
+                                  await getApplicationDocumentsDirectory();
+                              await OfflineContentDb.clearPendingDownload(
+                                '${docDir.path}/offline_content.db',
+                              );
+                              if (mounted) {
+                                setState(() {
+                                  _pendingPartBytes = 0;
+                                  _offlineMsg = '';
+                                });
+                              }
+                            },
+                            child: const Text('清除进度', style: TextStyle(fontSize: 12)),
+                          ),
+                        ],
+                      ),
+                    ],
                     if (_offlineMsg.isNotEmpty) ...[
                       const SizedBox(height: 8),
                       Text(
@@ -692,7 +810,7 @@ class _DownloadPageState extends State<DownloadPage> {
                     children: [
                       Expanded(
                         child: AppGlassOutlinedButton(
-                          label: _optimizingDb ? '处理中...' : '清理页面缓存',
+                          label: _optimizingDb ? '处理中...' : '清理缓存',
                           icon: Icons.cleaning_services_outlined,
                           onPressed:
                               (_optimizingDb || _pageCacheCount == 0)
@@ -703,7 +821,7 @@ class _DownloadPageState extends State<DownloadPage> {
                       const SizedBox(width: 12),
                       Expanded(
                         child: AppGlassFilledButton(
-                          label: _optimizingDb ? '优化中...' : '优化压缩数据库',
+                          label: _optimizingDb ? '优化中...' : '优化压缩',
                           icon: Icons.compress_rounded,
                           onPressed: _optimizingDb ? null : _optimizeDatabases,
                         ),
