@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:html/dom.dart' as dom;
 import 'package:html/parser.dart' as html_parser;
+import 'preference_service.dart';
 import '../constants.dart';
 
 /// 单个在线数据源节点定义
@@ -970,6 +971,180 @@ class WikidotClient {
     return spans;
   }
 
+
+  // ═════════════════════════════════════════════════════════
+  //  讨论区评论抓取（需要 Wikidot 登录态 Cookie）
+  // ═════════════════════════════════════════════════════════
+
+  Future<DiscussionFetchResult> fetchDiscussionComments(
+    String pagePath, {
+    String? knownThreadUrl,
+  }) async {
+    final cookie = PreferenceService.getCookie().trim();
+    if (cookie.isEmpty) {
+      return const DiscussionFetchResult(
+        status: DiscussionFetchStatus.loginRequired,
+      );
+    }
+
+    final authHeaders = <String, String>{
+      ..._headers,
+      'Cookie': cookie,
+    };
+
+    String? threadPath = knownThreadUrl?.trim();
+    String? articleAuthor;
+
+    try {
+      // 1. 若未知讨论帖地址，先带登录态抓页面 HTML 提取 #discuss-button 和作者信息
+      if (threadPath == null || threadPath.isEmpty) {
+        final cleanPath = pagePath.startsWith('/') ? pagePath : '/$pagePath';
+        final pageHtml = await _fetchAuthenticatedPath(cleanPath, authHeaders);
+        if (pageHtml == null) {
+          return const DiscussionFetchResult(
+            status: DiscussionFetchStatus.error,
+            errorMessage: '无法连接站点获取讨论区入口，请检查网络或切换镜像',
+          );
+        }
+        final doc = html_parser.parse(pageHtml);
+        final discussBtn = doc.querySelector('#discuss-button, a[href*="/forum/t-"]');
+        threadPath = discussBtn?.attributes['href']?.trim();
+        // 尝试从著作信息块提取作者
+        final credit = doc.querySelector('#u-credit-view .modalbox, .credit');
+        if (credit != null) {
+          final m = RegExp(r'作者[：:]\s*([^\n\r<]+)').firstMatch(credit.text);
+          if (m != null) {
+            articleAuthor = m.group(1)?.trim();
+          }
+        }
+      }
+
+      if (threadPath == null || threadPath.isEmpty || !threadPath.contains('/forum/')) {
+        return const DiscussionFetchResult(
+          status: DiscussionFetchStatus.noThread,
+        );
+      }
+
+      final normalizedThread = threadPath.startsWith('http')
+          ? Uri.parse(threadPath).path
+          : (threadPath.startsWith('/') ? threadPath : '/$threadPath');
+
+      final threadHtml =
+          await _fetchAuthenticatedPath(normalizedThread, authHeaders);
+      if (threadHtml == null) {
+        return DiscussionFetchResult(
+          status: DiscussionFetchStatus.error,
+          threadUrl: 'https://$activeDomain$normalizedThread',
+          errorMessage: '讨论区页面加载失败，请稍后重试',
+        );
+      }
+
+      final doc = html_parser.parse(threadHtml);
+      // 检查是否登录态失效或未登录拦截
+      final loginStatusText = doc.querySelector('#login-status')?.text ?? '';
+      final bodyText = doc.body?.text ?? '';
+      final looksLoggedOut = loginStatusText.contains('登入') ||
+          loginStatusText.contains('Sign in') ||
+          bodyText.contains('只有网站成员可以查看') ||
+          bodyText.contains('请先登录') ||
+          bodyText.contains('must be logged in');
+
+      final postNodes = doc.querySelectorAll('.thread-container .post-container, .post');
+      if (postNodes.isEmpty && looksLoggedOut) {
+        return DiscussionFetchResult(
+          status: DiscussionFetchStatus.sessionExpired,
+          threadUrl: 'https://$activeDomain$normalizedThread',
+        );
+      }
+
+      final comments = <DiscussionComment>[];
+      final seenIds = <String>{};
+      String? firstPoster;
+
+      for (final node in postNodes) {
+        final postEl = node.classes.contains('post')
+            ? node
+            : (node.querySelector('.post') ?? node);
+        final pid = postEl.id.isNotEmpty ? postEl.id : '${comments.length}';
+        if (!seenIds.add(pid)) continue;
+
+        final userEl = postEl.querySelector('.info .printuser a:last-child, .info .printuser');
+        final username = (userEl?.text ?? '匿名用户').trim();
+        firstPoster ??= username;
+
+        final timeEl = postEl.querySelector('.info .odate');
+        final time = (timeEl?.text ?? '').trim();
+        final titleEl = postEl.querySelector('.head .title');
+        final title = (titleEl?.text ?? '').trim();
+        final contentEl = postEl.querySelector('.content');
+        final content = (contentEl?.text ?? '')
+            .replaceAll(RegExp(r'\n{3,}'), '\n\n')
+            .trim();
+        if (content.isEmpty && title.isEmpty) continue;
+
+        // 计算嵌套深度（外层 .post-container 数量）
+        var depth = 0;
+        var parent = node.parent;
+        while (parent != null) {
+          if (parent.classes.contains('post-container')) depth++;
+          parent = parent.parent;
+        }
+
+        final isAuthor = (articleAuthor != null &&
+                articleAuthor.isNotEmpty &&
+                username.toLowerCase() == articleAuthor.toLowerCase()) ||
+            (comments.isEmpty &&
+                (title.contains('作者') ||
+                    content.contains('作者自述') ||
+                    content.contains('作者注'))) ||
+            (articleAuthor == null &&
+                firstPoster == username &&
+                comments.isEmpty);
+
+        comments.add(DiscussionComment(
+          id: pid,
+          username: username,
+          time: time,
+          title: title,
+          content: content,
+          depth: depth.clamp(0, 3),
+          isAuthor: isAuthor,
+        ));
+      }
+
+      return DiscussionFetchResult(
+        status: DiscussionFetchStatus.ok,
+        threadUrl: 'https://$activeDomain$normalizedThread',
+        articleAuthor: articleAuthor ?? firstPoster,
+        comments: comments,
+      );
+    } catch (e) {
+      return DiscussionFetchResult(
+        status: DiscussionFetchStatus.error,
+        errorMessage: '解析讨论区异常：$e',
+      );
+    }
+  }
+
+  Future<String?> _fetchAuthenticatedPath(
+    String path,
+    Map<String, String> headers,
+  ) async {
+    // 讨论区优先走官方主站（Cookie 绑在 wikidot.com 域名上），失败再回退其它镜像
+    final domains = <String>[
+      'scp-wiki-cn.wikidot.com',
+      for (final d in _orderedCandidates())
+        if (d != 'scp-wiki-cn.wikidot.com') d,
+    ];
+    for (final domain in domains) {
+      await _rateLimitForDomain(domain);
+      final url = _pageUrl(domain, path);
+      final html = await _tryFetch(url, headers, 14);
+      if (html != null) return html;
+    }
+    return null;
+  }
+
   String _normalizeExternalOrMirrorUrl(String raw) {
     if (raw.startsWith('//')) return 'https:$raw';
     if (raw.startsWith('http://')) return 'https://${raw.substring(7)}';
@@ -1057,4 +1232,51 @@ class HomeAnnouncement {
   });
 
   bool get isEmpty => paragraphs.isEmpty && banners.isEmpty;
+}
+
+
+enum DiscussionFetchStatus {
+  ok,
+  loginRequired,
+  sessionExpired,
+  noThread,
+  error,
+}
+
+@immutable
+class DiscussionComment {
+  final String id;
+  final String username;
+  final String time;
+  final String title;
+  final String content;
+  final int depth;
+  final bool isAuthor;
+
+  const DiscussionComment({
+    required this.id,
+    required this.username,
+    required this.time,
+    required this.title,
+    required this.content,
+    this.depth = 0,
+    this.isAuthor = false,
+  });
+}
+
+@immutable
+class DiscussionFetchResult {
+  final DiscussionFetchStatus status;
+  final String? threadUrl;
+  final String? articleAuthor;
+  final List<DiscussionComment> comments;
+  final String? errorMessage;
+
+  const DiscussionFetchResult({
+    required this.status,
+    this.threadUrl,
+    this.articleAuthor,
+    this.comments = const [],
+    this.errorMessage,
+  });
 }

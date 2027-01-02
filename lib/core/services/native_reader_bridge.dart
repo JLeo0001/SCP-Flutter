@@ -126,4 +126,83 @@ class NativeReaderBridge {
       });
     } catch (_) {}
   }
+
+  static const MethodChannel _readerKeysChannel =
+      MethodChannel('scp_app/reader_keys');
+  static const MethodChannel _homeWidgetChannel =
+      MethodChannel('scp_app/home_widget');
+
+  static bool _keysHandlerBound = false;
+  static void Function(bool isDown)? _onVolumeKey;
+  static bool _widgetHandlerBound = false;
+  static void Function(String action, String link, String title)? _onWidgetAction;
+
+  /// 开启或关闭 Android 实体音量键翻屏
+  static Future<void> setVolumeKeyPaging({
+    required bool enabled,
+    void Function(bool isDown)? onPage,
+  }) async {
+    _onVolumeKey = enabled ? onPage : null;
+    if (!kIsWeb && Platform.isAndroid) {
+      if (!_keysHandlerBound) {
+        _keysHandlerBound = true;
+        _readerKeysChannel.setMethodCallHandler((call) async {
+          if (call.method == 'onVolumeKey') {
+            final dir = (call.arguments as Map?)?['dir']?.toString() ?? 'down';
+            _onVolumeKey?.call(dir == 'down');
+          }
+        });
+      }
+      try {
+        await _readerKeysChannel
+            .invokeMethod('setVolumeKeyPaging', {'enabled': enabled});
+      } catch (_) {}
+    }
+  }
+
+  /// 更新 Android 桌面小组件的「继续阅读」内容
+  static Future<void> updateHomeWidgetLastRead({
+    required String title,
+    required String link,
+  }) async {
+    if (kIsWeb || !Platform.isAndroid) return;
+    try {
+      await _homeWidgetChannel.invokeMethod('updateLastRead', {
+        'title': title,
+        'link': link,
+      });
+    } catch (_) {}
+  }
+
+  /// 绑定桌面小组件点击事件并消费冷启动待处理动作
+  static Future<void> bindHomeWidgetActions(
+    void Function(String action, String link, String title) onAction,
+  ) async {
+    _onWidgetAction = onAction;
+    if (kIsWeb || !Platform.isAndroid) return;
+    if (!_widgetHandlerBound) {
+      _widgetHandlerBound = true;
+      _homeWidgetChannel.setMethodCallHandler((call) async {
+        if (call.method == 'onWidgetAction' && call.arguments is Map) {
+          final m = call.arguments as Map;
+          _onWidgetAction?.call(
+            (m['action'] ?? '').toString(),
+            (m['link'] ?? '').toString(),
+            (m['title'] ?? '').toString(),
+          );
+        }
+      });
+    }
+    try {
+      final pending =
+          await _homeWidgetChannel.invokeMethod<dynamic>('consumePendingAction');
+      if (pending is Map) {
+        onAction(
+          (pending['action'] ?? '').toString(),
+          (pending['link'] ?? '').toString(),
+          (pending['title'] ?? '').toString(),
+        );
+      }
+    } catch (_) {}
+  }
 }

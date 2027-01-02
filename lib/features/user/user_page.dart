@@ -10,6 +10,7 @@ import 'highlights_list_page.dart';
 import 'reading_lists_page.dart';
 import 'reading_stats_page.dart';
 import 'download_page.dart';
+import 'wikidot_login_page.dart';
 import '../later/later_page.dart';
 import '../../core/theme/app_motion.dart';
 import '../../core/theme/app_theme.dart';
@@ -479,6 +480,16 @@ class _UserPageState extends State<UserPage>
                     builder: (_) => const FavoriteListPage()),
               );
             }),
+            _buildMenuItem(
+              Icons.account_circle_outlined,
+              'Wikidot 账号（讨论区）',
+              _handleWikidotAccount,
+              trailingValue: PreferenceService.isWikidotLoggedIn
+                  ? (PreferenceService.getWikidotUsername().isNotEmpty
+                      ? PreferenceService.getWikidotUsername()
+                      : '已登录')
+                  : '未登录',
+            ),
             _buildMenuItem(Icons.backup_outlined, '备份与恢复', () {
               Navigator.push(
                 context,
@@ -766,5 +777,54 @@ class _UserPageState extends State<UserPage>
       ),
       onTap: onTap,
     );
+  }
+
+  Future<void> _handleWikidotAccount() async {
+    if (!PreferenceService.isWikidotLoggedIn) {
+      final ok = await Navigator.push<bool>(
+        context,
+        MaterialPageRoute(builder: (_) => const WikidotLoginPage()),
+      );
+      if (ok == true && mounted) setState(() {});
+      return;
+    }
+    final action = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Wikidot 账号'),
+        content: Text(
+          '当前已登录：${PreferenceService.getWikidotUsername().isEmpty ? "Wikidot 用户" : PreferenceService.getWikidotUsername()}\n登录态用于查看 SCP-CN 讨论区与作者自述。',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, 'logout'),
+            child: const Text('退出登录'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, 'relogin'),
+            child: const Text('重新登录'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('关闭'),
+          ),
+        ],
+      ),
+    );
+    if (action == 'logout') {
+      await PreferenceService.clearWikidotSession();
+      if (mounted) {
+        setState(() {});
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('已退出 Wikidot 登录态')),
+        );
+      }
+    } else if (action == 'relogin' && mounted) {
+      final ok = await Navigator.push<bool>(
+        context,
+        MaterialPageRoute(builder: (_) => const WikidotLoginPage()),
+      );
+      if (ok == true && mounted) setState(() {});
+    }
   }
 }

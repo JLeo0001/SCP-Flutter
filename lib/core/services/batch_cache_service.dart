@@ -1,5 +1,6 @@
 import '../backend/backend_service.dart';
 import 'database_helper.dart';
+import 'image_cache_service.dart';
 
 /// 批量离线缓存进度快照
 class BatchCacheProgress {
@@ -30,6 +31,7 @@ class BatchCacheService {
   static Future<BatchCacheProgress> cacheArticles(
     List<({String link, String title})> items, {
     bool skipExisting = true,
+    bool cacheImages = true,
     required bool Function() isCancelled,
     void Function(BatchCacheProgress progress)? onProgress,
   }) async {
@@ -81,6 +83,9 @@ class BatchCacheService {
             page.html,
             page.tags.join(','),
           );
+          if (cacheImages) {
+            await ImageCacheService.instance.prefetchArticleImages(page.html);
+          }
           cached++;
         } else {
           failed++;

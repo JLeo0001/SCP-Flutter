@@ -3,6 +3,8 @@ import 'package:flutter/services.dart';
 
 import '../../core/services/lvdou_tts_engine.dart';
 import '../../core/services/native_reader_bridge.dart';
+import '../../core/services/preference_service.dart';
+import '../../core/services/tts_queue_store.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/liquid_glass.dart';
 
@@ -51,6 +53,7 @@ class _ReadingTtsSheetState extends State<ReadingTtsSheet> {
   late double _speed = widget.initialSpeed;
   late double _pitch = widget.initialPitch;
   late int _sleepMode = widget.initialSleepMinutes;
+  late bool _autoNext = PreferenceService.getTtsAutoNext();
 
   String _statusLabel(LvdouTtsState s) {
     switch (s.status) {
@@ -483,6 +486,112 @@ class _ReadingTtsSheetState extends State<ReadingTtsSheet> {
                   ),
                 ),
 
+                const SizedBox(height: 10),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: cs.onSurface.withValues(alpha: 0.045),
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Column(
+                    children: [
+                      Row(
+                        children: [
+                          Icon(Icons.playlist_play_rounded,
+                              size: 18, color: cs.primary),
+                          const SizedBox(width: 8),
+                          const Expanded(
+                            child: Text(
+                              '播完自动连播下一篇',
+                              style: TextStyle(
+                                  fontSize: 13, fontWeight: FontWeight.w500),
+                            ),
+                          ),
+                          Switch.adaptive(
+                            value: _autoNext,
+                            onChanged: (v) {
+                              PreferenceService.setTtsAutoNext(v);
+                              setState(() => _autoNext = v);
+                            },
+                          ),
+                        ],
+                      ),
+                      ListenableBuilder(
+                        listenable: TtsQueueStore.instance,
+                        builder: (ctx, _) {
+                          final q = TtsQueueStore.instance.items;
+                          if (q.isEmpty) {
+                            return Padding(
+                              padding: const EdgeInsets.only(bottom: 4),
+                              child: Align(
+                                alignment: Alignment.centerLeft,
+                                child: Text(
+                                  '听书队列为空：未加入队列时将自动顺延至下一编号 SCP',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: cs.onSurfaceVariant,
+                                  ),
+                                ),
+                              ),
+                            );
+                          }
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Text(
+                                    '待播队列（${q.length} 篇）',
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: cs.onSurfaceVariant,
+                                    ),
+                                  ),
+                                  const Spacer(),
+                                  TextButton(
+                                    onPressed: () =>
+                                        TtsQueueStore.instance.clear(),
+                                    style: TextButton.styleFrom(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 6),
+                                      minimumSize: const Size(0, 24),
+                                    ),
+                                    child: const Text('清空',
+                                        style: TextStyle(fontSize: 11.5)),
+                                  ),
+                                ],
+                              ),
+                              for (var i = 0; i < q.length && i < 4; i++)
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        '${i + 1}. ${q[i].title.isNotEmpty ? q[i].title : q[i].link}',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(fontSize: 12),
+                                      ),
+                                    ),
+                                    IconButton(
+                                      icon: const Icon(Icons.close_rounded,
+                                          size: 15),
+                                      visualDensity: VisualDensity.compact,
+                                      padding: EdgeInsets.zero,
+                                      constraints: const BoxConstraints(
+                                          minWidth: 24, minHeight: 24),
+                                      onPressed: () =>
+                                          TtsQueueStore.instance.removeAt(i),
+                                    ),
+                                  ],
+                                ),
+                            ],
+                          );
+                        },
+                      ),
+                    ],
+                  ),
+                ),
                 const SizedBox(height: 10),
                 Text(
                   NativeReaderBridge.supportsNativeTtsAudio

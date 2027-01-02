@@ -8,6 +8,10 @@ import 'core/theme/hig_layout.dart';
 import 'core/theme/liquid_glass.dart';
 import 'core/theme/shadcn_shell.dart';
 import 'core/backend/backend_service.dart';
+import 'core/services/native_reader_bridge.dart';
+import 'core/services/webdav_sync_service.dart';
+import 'features/detail/detail_page.dart';
+
 import 'core/services/preference_service.dart';
 import 'core/services/update_service.dart';
 import 'core/utils/route_observer.dart';
@@ -15,6 +19,8 @@ import 'features/home/home_page.dart';
 import 'features/later/later_page.dart';
 import 'features/user/user_page.dart';
 import 'features/user/update_dialog.dart';
+
+final GlobalKey<NavigatorState> _navKey = GlobalKey<NavigatorState>();
 
 /// 主应用 — 支持平滑日夜/风格切换、HIG 尺寸类别自适应导航与统一流体动效
 class ScpApp extends StatefulWidget {
@@ -30,6 +36,7 @@ class _ScpAppState extends State<ScpApp> with WidgetsBindingObserver {
   /// 底部/侧边 tab 索引通知 — 供各页面感知「回到本页」并刷新数据
   final ValueNotifier<int> _tabIndex = ValueNotifier<int>(0);
 
+  
   late final List<Widget> _pages = [
     const HomePage(),
     const LaterPage(),
@@ -43,6 +50,36 @@ class _ScpAppState extends State<ScpApp> with WidgetsBindingObserver {
     AppTheme.setOnChanged(_onThemeChanged);
     // 启动嵌入式后端
     BackendService.instance.init();
+    WebDavSyncService.instance.autoBackupIfDue();
+    NativeReaderBridge.bindHomeWidgetActions(_handleWidgetAction);
+  }
+
+
+  Future<void> _handleWidgetAction(
+    String action,
+    String link,
+    String title,
+  ) async {
+    final nav = _navKey.currentState;
+    if (nav == null) return;
+    if (action == 'continue' && link.isNotEmpty) {
+      nav.push(MaterialPageRoute(
+        builder: (_) => DetailPage(
+          link: link,
+          title: title.isNotEmpty ? title : link,
+        ),
+      ));
+    } else if (action == 'random') {
+      try {
+        final item = await BackendService.instance.getRandom();
+        _navKey.currentState?.push(MaterialPageRoute(
+          builder: (_) => DetailPage(
+            link: item.link,
+            title: item.title,
+          ),
+        ));
+      } catch (_) {}
+    }
   }
 
   @override
@@ -118,6 +155,7 @@ class _ThemeApp extends StatelessWidget {
   Widget build(BuildContext context) {
     final glass = AppTheme.isLiquidGlass;
     return MaterialApp(
+      navigatorKey: _navKey,
       title: 'SCP基金会',
       debugShowCheckedModeBanner: false,
       navigatorObservers: [RouteObservers.observer],

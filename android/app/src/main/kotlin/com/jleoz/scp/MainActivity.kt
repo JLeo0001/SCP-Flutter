@@ -9,6 +9,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
 import android.view.ActionMode
+import android.view.KeyEvent
 import android.view.WindowManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -20,8 +21,12 @@ class MainActivity : FlutterActivity() {
     /// 阅读页框选文字时由 Dart 侧开启:吞掉系统文字选择菜单(ActionMode),
     /// 改用应用内 Win11 风格框选菜单。Dart 侧通过 scp_app/selection_gate 控制。
     private var suppressSelectionMenu = false
+    private var volumeKeyPagingEnabled = false
     private val mainHandler = Handler(Looper.getMainLooper())
     private var ttsChannel: MethodChannel? = null
+    private var readerKeysChannel: MethodChannel? = null
+    private var widgetChannel: MethodChannel? = null
+    private var pendingWidgetAction: Map<String, String>? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -78,6 +83,40 @@ class MainActivity : FlutterActivity() {
                     result.notImplemented()
                 }
             }
+
+
+        // 音量键翻屏通道
+        val keysCh = MethodChannel(messenger, "scp_app/reader_keys")
+        readerKeysChannel = keysCh
+        keysCh.setMethodCallHandler { call, result ->
+            if (call.method == "setVolumeKeyPaging") {
+                volumeKeyPagingEnabled = call.argument<Boolean>("enabled") ?: false
+                result.success(null)
+            } else {
+                result.notImplemented()
+            }
+        }
+
+        // 桌面小组件数据同步与深链动作通道
+        val wCh = MethodChannel(messenger, "scp_app/home_widget")
+        widgetChannel = wCh
+        captureWidgetIntent(intent)
+        wCh.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "updateLastRead" -> {
+                    val title = call.argument<String>("title") ?: ""
+                    val link = call.argument<String>("link") ?: ""
+                    ScpHomeWidgetProvider.saveLastRead(this, title, link)
+                    result.success(true)
+                }
+                "consumePendingAction" -> {
+                    val data = pendingWidgetAction
+                    pendingWidgetAction = null
+                    result.success(data)
+                }
+                else -> result.notImplemented()
+            }
+        }
 
         // 离线 TTS 原生 AudioTrack + 前台媒体通知通道（支持息屏/后台播放）
         val channel = MethodChannel(messenger, "scp_app/tts_audio")
@@ -187,6 +226,41 @@ class MainActivity : FlutterActivity() {
             MediaScannerConnection.scanFile(this, arrayOf(file.absolutePath), arrayOf(mimeType), null)
             return file.absolutePath
         }
+    }
+
+
+    private fun captureWidgetIntent(intent: Intent?) {
+        val action = intent?.getStringExtra(ScpHomeWidgetProvider.EXTRA_WIDGET_ACTION) ?: return
+        val link = intent.getStringExtra(ScpHomeWidgetProvider.EXTRA_WIDGET_LINK) ?: ""
+        val title = intent.getStringExtra(ScpHomeWidgetProvider.EXTRA_WIDGET_TITLE) ?: ""
+        val payload = mapOf("action" to action, "link" to link, "title" to title)
+        if (widgetChannel != null) {
+            mainHandler.post {
+                widgetChannel?.invokeMethod("onWidgetAction", payload)
+            }
+        } else {
+            pendingWidgetAction = payload
+        }
+        intent.removeExtra(ScpHomeWidgetProvider.EXTRA_WIDGET_ACTION)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        captureWidgetIntent(intent)
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (volumeKeyPagingEnabled) {
+            if (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP || event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
+                if (event.action == KeyEvent.ACTION_DOWN) {
+                    val dir = if (event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) "down" else "up"
+                    readerKeysChannel?.invokeMethod("onVolumeKey", mapOf("dir" to dir))
+                }
+                return true
+            }
+        }
+        return super.dispatchKeyEvent(event)
     }
 
     override fun onActionModeStarted(mode: ActionMode) {

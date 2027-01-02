@@ -254,6 +254,54 @@ class OfflineContentDb {
   }
 
   /// 标题搜索建议
+
+  /// 多标签组合筛选（+包含 / -排除 / 关键词 / 排序）
+  static Future<List<Map<String, dynamic>>> filterByTags({
+    required List<String> includeTags,
+    required List<String> excludeTags,
+    String keyword = '',
+    String sortBy = 'default',
+    int limit = 150,
+  }) async {
+    if (_db == null) return [];
+    try {
+      final whereParts = <String>[];
+      final args = <Object>[];
+      for (final tag in includeTags) {
+        final t = tag.trim();
+        if (t.isEmpty) continue;
+        whereParts.add("(',' || LOWER(COALESCE(tags, '')) || ',' LIKE ? OR LOWER(COALESCE(tags, '')) LIKE ?)");
+        args.add('%,${t.toLowerCase()},%');
+        args.add('%${t.toLowerCase()}%');
+      }
+      for (final tag in excludeTags) {
+        final t = tag.trim();
+        if (t.isEmpty) continue;
+        whereParts.add("LOWER(COALESCE(tags, '')) NOT LIKE ?");
+        args.add('%${t.toLowerCase()}%');
+      }
+      final kw = keyword.trim();
+      if (kw.isNotEmpty) {
+        whereParts.add('(LOWER(title) LIKE ? OR LOWER(link) LIKE ?)');
+        args.add('%${kw.toLowerCase()}%');
+        args.add('%${kw.toLowerCase()}%');
+      }
+      final whereClause = whereParts.isEmpty ? '' : 'WHERE ${whereParts.join(' AND ')}';
+      final orderClause = switch (sortBy) {
+        'title' => 'ORDER BY title COLLATE NOCASE ASC',
+        'size_desc' => 'ORDER BY COALESCE(uncompressed_size, 0) DESC',
+        _ => 'ORDER BY _index ASC',
+      };
+      return await _db!.rawQuery(
+        'SELECT link, title, scp_type, _index, tags, uncompressed_size '
+        'FROM pages $whereClause $orderClause LIMIT ?',
+        [...args, limit],
+      );
+    } catch (_) {
+      return [];
+    }
+  }
+
   static Future<List<Map<String, dynamic>>> searchTitles(String keyword, {int limit = 20}) async {
     if (_db == null) return [];
     try {

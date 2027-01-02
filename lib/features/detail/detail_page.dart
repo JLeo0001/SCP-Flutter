@@ -34,12 +34,18 @@ import '../../core/models/scp_item_model.dart';
 import '../../core/services/native_reader_bridge.dart';
 import '../user/reading_lists_page.dart';
 import 'footnote_popup.dart';
+import '../../core/services/epub_export_service.dart';
+import '../../core/services/image_cache_service.dart';
+import '../../core/services/tts_queue_store.dart';
+import 'discussion_sheet.dart';
+
 import 'highlight_sheets.dart';
 import 'image_lightbox_page.dart';
 import 'quote_card_sheet.dart';
 import 'reader_enhancements_js.dart';
 import 'tts_sheet.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart' as lg;
+import '../../core/theme/app_theme.dart';
 import '../../core/theme/hig_layout.dart';
 import '../../core/theme/liquid_glass.dart';
 
@@ -49,6 +55,7 @@ class DetailPage extends StatefulWidget {
   final String title;
   final int? scpType;
   final int? index;
+  final bool autoStartTts;
 
   const DetailPage({
     super.key,
@@ -56,6 +63,7 @@ class DetailPage extends StatefulWidget {
     required this.title,
     this.scpType,
     this.index,
+    this.autoStartTts = false,
   });
 
   @override
@@ -89,6 +97,12 @@ class _DetailPageState extends State<DetailPage> with WidgetsBindingObserver, Ro
   int _findCurrent = 0;
   int _findTotal = 0;
   bool _allExpanded = false;
+  bool _revealHidden = false;
+  List<int> _offsets = [];
+  int _currentOffset = 0;
+  String _baseOffsetPath = '';
+  String? _discussionThreadUrl;
+  bool _autoTtsTriggered = false;
   List<ReadingHighlight> _highlights = [];
   ScpItemModel? _prevScp;
   ScpItemModel? _nextScp;
@@ -112,6 +126,12 @@ class _DetailPageState extends State<DetailPage> with WidgetsBindingObserver, Ro
     _setSelectionGate(true);
     _bindNativeTts();
     _startReadingStatTimer();
+    ImageCacheService.instance.ensureStarted();
+    _syncVolumeKeyPaging();
+    NativeReaderBridge.updateHomeWidgetLastRead(
+      title: widget.title.isNotEmpty ? widget.title : widget.link,
+      link: widget.link,
+    );
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _loadData();
     });
@@ -203,6 +223,7 @@ class _DetailPageState extends State<DetailPage> with WidgetsBindingObserver, Ro
     _statTimer?.cancel();
     _ttsSleepTicker?.cancel();
     NativeReaderBridge.unbindTtsCallbacks();
+    NativeReaderBridge.setVolumeKeyPaging(enabled: false);
     _ttsStop(silent: true);
     _ttsState.dispose();
     _ttsSleepLabel.dispose();
@@ -1371,6 +1392,7 @@ document.addEventListener('click',function(e){
   if(p&&p.style.display!=='none'&&!p.contains(e.target)&&!e.target.closest('.footnoteref')){p.remove();}
 });
 $darkFixJs
+window.__imgProxyBase=${jsonEncode(ImageCacheService.instance.baseUrl ?? '')};
 ${buildLvdouTtsRuntimeJs()}
 ${buildReaderEnhancementsJs()}
 </script></head><body>
@@ -1419,6 +1441,13 @@ $content
 
     ctrl.setNavigationDelegate(NavigationDelegate(
       onPageFinished: (_) async {
+          _detectOffsetsAndDiscussion();
+          if (widget.autoStartTts && !_autoTtsTriggered) {
+            _autoTtsTriggered = true;
+            Future.delayed(const Duration(milliseconds: 650), () {
+              if (mounted && !_ttsState.value.isPlaying) _ttsTogglePlay();
+            });
+          }
         // 新页面没有旧选区:浮窗可能还挂着(触摸不再清空),这里兜底
         _selection.value = null;
         // 页面渲染完成后恢复阅读位置
@@ -1594,6 +1623,8 @@ $content
           if (_ttsSleepMinutes == -1) {
             _setTtsSleepTimer(0);
             if (mounted) _snack('本篇朗读完毕，已自动停止');
+          } else if (PreferenceService.getTtsAutoNext()) {
+            _handleTtsAutoNext();
           }
         } else {
           _ttsState.value = st;
@@ -2767,6 +2798,18 @@ $content
                 case 'reading_list':
                   showAddToReadingListSheet(context, link: _cleanLink, title: widget.title);
                   break;
+                case 'reveal_hidden':
+                  _toggleRevealHidden();
+                  break;
+                case 'discussion':
+                  _openDiscussionSheet();
+                  break;
+                case 'export_epub':
+                  _exportSingleEpub();
+                  break;
+                case 'tts_queue':
+                  _addCurrentToTtsQueue();
+                  break;
                 case 'prev_scp':
                   if (_prevScp != null) _openAdjacentScp(_prevScp!);
                   break;
@@ -2798,6 +2841,19 @@ $content
               ),
               const AppGlassMenuEntry('reading_list', '加入自定义书单',
                   icon: Icons.folder_special_outlined),
+              AppGlassMenuEntry(
+                'reveal_hidden',
+                _revealHidden ? '关闭显影模式' : '显影模式（透视隐藏字）',
+                icon: _revealHidden
+                    ? Icons.visibility_off_outlined
+                    : Icons.visibility_outlined,
+              ),
+              const AppGlassMenuEntry('discussion', '讨论区与作者自述',
+                  icon: Icons.forum_outlined),
+              const AppGlassMenuEntry('tts_queue', '加入听书连播队列',
+                  icon: Icons.queue_music_rounded),
+              const AppGlassMenuEntry('export_epub', '导出为 EPUB 电子书',
+                  icon: Icons.menu_book_rounded),
               if (_prevScp != null)
                 AppGlassMenuEntry('prev_scp', '上一篇 · ${_prevScp!.title}',
                     icon: Icons.chevron_left_rounded),
@@ -2885,6 +2941,13 @@ $content
                           },
                         ),
                       ),
+                      if (_offsets.length >= 2)
+                        Positioned(
+                          left: 12,
+                          right: 12,
+                          bottom: 12,
+                          child: _buildOffsetBar(context, pal),
+                        ),
                       if (_readingPct > 0)
                         Positioned(
                           bottom: MediaQuery.of(context).padding.bottom +
@@ -3254,6 +3317,234 @@ $content
       constraints: const BoxConstraints(minWidth: 36, minHeight: 36), padding: EdgeInsets.zero,
     );
   }
+
+  void _syncVolumeKeyPaging() {
+    final enabled = PreferenceService.getVolumeKeyPaging();
+    NativeReaderBridge.setVolumeKeyPaging(
+      enabled: enabled,
+      onPage: (isDown) {
+        if (!mounted) return;
+        final c = _webController;
+        if (c == null) return;
+        try {
+          c.runJavaScript(
+            'window.__readerExt && window.__readerExt.pageScrollBy(${isDown ? 1 : -1})',
+          );
+        } catch (_) {}
+      },
+    );
+  }
+
+  Future<void> _toggleRevealHidden() async {
+    final c = _webController;
+    if (c == null) return;
+    final next = !_revealHidden;
+    setState(() => _revealHidden = next);
+    try {
+      final res = await c.runJavaScriptReturningResult(
+        'window.__readerExt ? window.__readerExt.revealHiddenText(${next ? 'true' : 'false'}) : 0',
+      );
+      final count = int.tryParse(res.toString().replaceAll('"', '')) ?? 0;
+      if (mounted) {
+        _snack(next
+            ? (count > 0 ? '已显影 $count 处隐藏文本' : '当前文档未检测到隐藏文本')
+            : '已关闭显影模式');
+      }
+    } catch (_) {}
+  }
+
+  void _openDiscussionSheet() {
+    DiscussionSheet.show(
+      context,
+      pagePath: _cleanLink,
+      articleTitle: widget.title.isNotEmpty ? widget.title : _cleanLink,
+      knownThreadUrl: _discussionThreadUrl,
+    );
+  }
+
+  Future<void> _exportSingleEpub() async {
+    final html = _detailHtml ?? '';
+    if (html.trim().isEmpty) {
+      _snack('当前正文尚未加载完成');
+      return;
+    }
+    final title = widget.title.isNotEmpty ? widget.title : _cleanLink;
+    final saved = await EpubExportService.exportAndSave(
+      bookTitle: title,
+      chapters: [
+        EpubChapter(
+          title: title,
+          rawHtml: html,
+          sourceLink: '${SCPConstants.scpSiteUrl}/$_cleanLink',
+        ),
+      ],
+    );
+    if (mounted && saved != null) {
+      _snack('已导出 EPUB 电子书');
+    }
+  }
+
+  Future<void> _addCurrentToTtsQueue() async {
+    await TtsQueueStore.instance.enqueue(TtsQueueItem(
+      link: widget.link,
+      title: widget.title.isNotEmpty ? widget.title : widget.link,
+      scpType: widget.scpType ?? 0,
+    ));
+    if (mounted) _snack('已加入听书连播队列');
+  }
+
+  Future<void> _handleTtsAutoNext() async {
+    final queued = await TtsQueueStore.instance.popNext(widget.link);
+    final nextLink = queued?.link ?? _nextScp?.link;
+    final nextTitle = queued?.title ?? _nextScp?.title;
+    if (nextLink == null || nextLink.isEmpty || !mounted) return;
+    _snack('即将自动连播：${nextTitle ?? nextLink}');
+    await Future.delayed(const Duration(milliseconds: 500));
+    if (!mounted) return;
+    Navigator.pushReplacement(
+      context,
+      MaterialPageRoute(
+        builder: (_) => DetailPage(
+          link: nextLink,
+          title: (nextTitle ?? nextLink),
+          scpType: queued?.scpType ?? _nextScp?.scpType,
+          autoStartTts: true,
+        ),
+      ),
+    );
+  }
+
+  void _detectOffsetsAndDiscussion() {
+    final html = _detailHtml ?? '';
+    if (html.isEmpty) return;
+    final clean = _cleanLink;
+    final curMatch = RegExp(r'^(.+?)/offset/(\d+)$').firstMatch(clean);
+    final basePath = curMatch != null ? curMatch.group(1)! : clean;
+    final curOff = curMatch != null ? (int.tryParse(curMatch.group(2)!) ?? 0) : 0;
+
+    final found = <int>{0, curOff};
+    final escapedBase = RegExp.escape(basePath);
+    final re = RegExp(
+      '(?:$escapedBase)?/offset/(\d+)',
+      caseSensitive: false,
+    );
+    for (final m in re.allMatches(html)) {
+      final n = int.tryParse(m.group(1) ?? '');
+      if (n != null && n >= 0 && n <= 30) found.add(n);
+    }
+    final sorted = found.toList()..sort();
+
+    final discMatch = RegExp('href=["\']([^"\']*?/forum/t-[^"\']+)["\']')
+        .firstMatch(html);
+    final threadUrl = discMatch?.group(1);
+
+    if (mounted) {
+      setState(() {
+        _baseOffsetPath = basePath;
+        _currentOffset = curOff;
+        _offsets = sorted.length >= 2 ? sorted : [];
+        if (threadUrl != null && threadUrl.isNotEmpty) {
+          _discussionThreadUrl = threadUrl;
+        }
+      });
+    }
+  }
+
+  Widget _buildOffsetBar(BuildContext context, _ReadingPalette pal) {
+    final glass = AppTheme.isLiquidGlass;
+    final content = SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(right: 6, left: 4),
+            child: Text(
+              '迭代',
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w600,
+                color: pal.fgColor.withValues(alpha: 0.65),
+              ),
+            ),
+          ),
+          for (final off in _offsets)
+            Padding(
+              padding: const EdgeInsets.only(right: 6),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(14),
+                onTap: off == _currentOffset
+                    ? null
+                    : () {
+                        final target =
+                            off == 0 ? _baseOffsetPath : '$_baseOffsetPath/offset/$off';
+                        Navigator.pushReplacement(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => DetailPage(
+                              link: target,
+                              title: widget.title,
+                              scpType: widget.scpType,
+                              index: widget.index,
+                            ),
+                          ),
+                        );
+                      },
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: off == _currentOffset
+                        ? Theme.of(context).colorScheme.primary
+                        : pal.fgColor.withValues(alpha: 0.08),
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Text(
+                    '第 ${off + 1} 迭代',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: off == _currentOffset
+                          ? FontWeight.w600
+                          : FontWeight.normal,
+                      color: off == _currentOffset
+                          ? Theme.of(context).colorScheme.onPrimary
+                          : pal.fgColor,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+
+    if (glass) {
+      return Center(
+        child: lg.GlassContainer(
+          useOwnLayer: true,
+          shape: const lg.LiquidRoundedSuperellipse(borderRadius: 18),
+          child: content,
+        ),
+      );
+    }
+
+    return Center(
+      child: Material(
+        elevation: 4,
+        borderRadius: BorderRadius.circular(18),
+        color: pal.bgColor,
+        child: Container(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: pal.borderColor),
+          ),
+          child: content,
+        ),
+      ),
+    );
+  }
+
 }
 
 /// 阅读主题调色板 — WebView 内容与 Flutter 外壳（背景/AppBar/底栏/浮窗）共用，
@@ -3326,6 +3617,5 @@ class _ReadingPalette {
       bgColor: Colors.white, fgColor: Color(0xFF333333), borderColor: Color(0xFFE0E0E0),
     );
   }
+
 }
-
-

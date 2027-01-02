@@ -5,6 +5,7 @@ import 'package:sqflite/sqflite.dart' show ConflictAlgorithm;
 import '../ai/ai_models.dart';
 import 'database_helper.dart';
 import 'preference_service.dart';
+import 'tts_lexicon_store.dart';
 
 /// 备份内容选择(导出与恢复共用同一组开关)
 class BackupOptions {
@@ -70,6 +71,7 @@ class RestoreResult {
       'highlights': '划线批注',
       'readingLists': '自定义书单',
       'readingStats': '阅读统计',
+      'ttsLexicon': '语音词库',
     };
     return [
       for (final e in counts.entries)
@@ -99,6 +101,9 @@ class BackupService {
               e.key != PreferenceService.favoriteKey)
             e.key: e.value,
       };
+    }
+    if (o.prefs) {
+      data['ttsLexicon'] = await TtsLexiconStore.exportCustomJson();
     }
     if (o.ai) data['aiSettings'] = PreferenceService.getAiSettingsJson();
     if (o.favorites) {
@@ -157,6 +162,13 @@ class BackupService {
     if (cats.prefs && raw['prefs'] is Map<String, dynamic>) {
       final n = await PreferenceService.importMap(raw['prefs']);
       r.add('prefs', n);
+    }
+    if (cats.prefs && raw['ttsLexicon'] is String && (raw['ttsLexicon'] as String).isNotEmpty) {
+      if (!merge) {
+        await TtsLexiconStore.saveCustom(const []);
+      }
+      final n = await TtsLexiconStore.importCustomJson(raw['ttsLexicon'] as String);
+      if (n > 0) r.add('ttsLexicon', n);
     }
     if (cats.ai && raw['aiSettings'] is String) {
       final s = raw['aiSettings'] as String;

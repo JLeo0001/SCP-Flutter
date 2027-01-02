@@ -243,6 +243,45 @@ class AiSettings {
               '文档标题:{title}\n\n文档正文:\n{content}',
         ),
         AiFeatureConfig(
+          id: 'lore_no_spoiler',
+          name: '无剧透背景科普',
+          builtin: true,
+          contextMode: 'tool',
+          systemPrompt: '你是 SCP 基金会设定顾问，擅长在不剧透核心反转与结局的前提下，为读者科普相关世界观背景。',
+          userPromptTemplate:
+              '请严格避免剧透本文核心反转与结局，仅介绍理解本文所需的前置背景知识：\n'
+              '1. 涉及的相关组织（GOI）、站点或设定集背景\n'
+              '2. 文中出现的特殊分级、部门或核心概念\n'
+              '3. 建议带着哪些线索去阅读（不剧透）\n\n'
+              '文档标题:{title}\n\n文档正文:\n{content}',
+        ),
+        AiFeatureConfig(
+          id: 'timeline',
+          name: '人物与时间线梳理',
+          builtin: true,
+          contextMode: 'tool',
+          systemPrompt: '你是严谨的档案分析师，擅长把非线性叙事的 SCP 文档梳理成清晰的时间线与人物关系。',
+          userPromptTemplate:
+              '请阅读以下文档并按结构整理：\n'
+              '1. 核心人物 / 实体清单（身份与立场）\n'
+              '2. 按时间先后排列的事件时间线（标注时间节点或实验/访谈记录）\n'
+              '3. 关键因果链条\n\n'
+              '文档标题:{title}\n\n文档正文:\n{content}',
+        ),
+        AiFeatureConfig(
+          id: 'foreshadowing',
+          name: '细节与伏笔解析',
+          builtin: true,
+          contextMode: 'tool',
+          systemPrompt: '你是资深 SCP 档案鉴赏者，善于发现文档中的隐藏伏笔、叙事诡计、格式异常与象征隐喻。',
+          userPromptTemplate:
+              '请深度解析这篇文档中容易被忽略的细节与伏笔：\n'
+              '1. 关键伏笔与前后呼应之处\n'
+              '2. 隐藏叙事、反常措辞或格式暗线\n'
+              '3. 主题立意与核心隐喻解读\n\n'
+              '文档标题:{title}\n\n文档正文:\n{content}',
+        ),
+        AiFeatureConfig(
           id: 'chat',
           name: '自由对话',
           builtin: true,

@@ -342,4 +342,72 @@ class PreferenceService {
       _prefs.getString('ignored_update_version') ?? '';
   static void setIgnoredUpdateVersion(String v) =>
       _prefs.setString('ignored_update_version', v);
+
+  // ═══════════════════════════════════════
+  //  Wikidot 登录账号（讨论区需要登录态）
+  // ═══════════════════════════════════════
+
+  static String getWikidotUsername() => _prefs.getString('wikidot_username') ?? '';
+  static Future<void> setWikidotUsername(String v) =>
+      _prefs.setString('wikidot_username', v);
+  static bool get isWikidotLoggedIn => getCookie().trim().isNotEmpty;
+
+  static Future<void> clearWikidotSession() async {
+    await _prefs.remove('cookie');
+    await _prefs.remove('wikidot_username');
+  }
+
+  // ═══════════════════════════════════════
+  //  离线图片缓存
+  // ═══════════════════════════════════════
+
+  static bool getImageCacheEnabled() =>
+      _prefs.getBool('image_cache_enabled') ?? true;
+  static void setImageCacheEnabled(bool v) =>
+      _prefs.setBool('image_cache_enabled', v);
+
+  static int getImageCacheMaxMb() => _prefs.getInt('image_cache_max_mb') ?? 300;
+  static void setImageCacheMaxMb(int mb) =>
+      _prefs.setInt('image_cache_max_mb', mb.clamp(50, 2048));
+
+  // ═══════════════════════════════════════
+  //  阅读交互与听书连播
+  // ═══════════════════════════════════════
+
+  static bool getVolumeKeyPaging() =>
+      _prefs.getBool('volume_key_paging') ?? false;
+  static void setVolumeKeyPaging(bool v) =>
+      _prefs.setBool('volume_key_paging', v);
+
+  static bool getTtsAutoNext() => _prefs.getBool('tts_auto_next') ?? false;
+  static void setTtsAutoNext(bool v) => _prefs.setBool('tts_auto_next', v);
+
+  // ═══════════════════════════════════════
+  //  WebDAV 云同步
+  // ═══════════════════════════════════════
+
+  static String getWebdavUrl() => _prefs.getString('webdav_url') ?? '';
+  static Future<void> setWebdavUrl(String v) => _prefs.setString('webdav_url', v);
+
+  static String getWebdavUsername() => _prefs.getString('webdav_username') ?? '';
+  static Future<void> setWebdavUsername(String v) =>
+      _prefs.setString('webdav_username', v);
+
+  static String getWebdavPassword() => _prefs.getString('webdav_password') ?? '';
+  static Future<void> setWebdavPassword(String v) =>
+      _prefs.setString('webdav_password', v);
+
+  static String getWebdavPath() =>
+      _prefs.getString('webdav_path') ?? '/SCP-Flutter/backup.json';
+  static Future<void> setWebdavPath(String v) =>
+      _prefs.setString('webdav_path', v);
+
+  static bool getWebdavAutoBackup() =>
+      _prefs.getBool('webdav_auto_backup') ?? false;
+  static Future<void> setWebdavAutoBackup(bool v) =>
+      _prefs.setBool('webdav_auto_backup', v);
+
+  static int getWebdavLastSync() => _prefs.getInt('webdav_last_sync') ?? 0;
+  static Future<void> setWebdavLastSync(int epochMs) =>
+      _prefs.setInt('webdav_last_sync', epochMs);
 }

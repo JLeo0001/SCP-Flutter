@@ -8,6 +8,7 @@ import '../../core/theme/app_theme.dart';
 import '../../core/theme/hig_layout.dart';
 import '../../core/theme/liquid_glass.dart';
 import '../detail/detail_page.dart';
+import '../tag/advanced_filter_page.dart';
 
 /// 搜索页 — 通过 BackendService 统一路由（离线FTS5 / 标题搜索）
 class SearchPage extends StatefulWidget {
@@ -112,6 +113,18 @@ class _SearchPageState extends State<SearchPage> {
           style: TextStyle(color: cs.onSurface),
           onChanged: _onSearchChanged,
         ),
+              actions: [
+          IconButton(
+            tooltip: '多标签高级筛选',
+            icon: const Icon(Icons.filter_alt_outlined),
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const AdvancedFilterPage()),
+              );
+            },
+          ),
+        ],
       ),
       body: _searching
           ? const Center(child: AppGlassCircularProgressIndicator())

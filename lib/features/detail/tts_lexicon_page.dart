@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:io';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -176,6 +179,47 @@ class _TtsLexiconPageState extends State<TtsLexiconPage> {
     }
   }
 
+
+  Future<void> _exportJsonFile() async {
+    try {
+      final raw = await TtsLexiconStore.exportCustomJson();
+      final bytes = utf8.encode(raw);
+      final path = await FilePicker.platform.saveFile(
+        dialogTitle: '导出自定义语音词库',
+        fileName: 'scp_tts_lexicon.json',
+        bytes: Uint8List.fromList(bytes),
+      );
+      if (path != null && path.isNotEmpty) {
+        final f = File(path);
+        if (!f.existsSync() || f.lengthSync() == 0) {
+          await f.writeAsBytes(bytes, flush: true);
+        }
+        _snack('词库已导出到文件');
+      }
+    } catch (e) {
+      _snack('导出失败：$e');
+    }
+  }
+
+  Future<void> _importJsonFile() async {
+    try {
+      final res = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: const ['json', 'txt'],
+        dialogTitle: '选择语音词库 JSON 文件',
+      );
+      if (res == null || res.files.isEmpty) return;
+      final path = res.files.single.path;
+      if (path == null) return;
+      final raw = await File(path).readAsString();
+      final count = await TtsLexiconStore.importCustomJson(raw);
+      await _reload();
+      _snack('已导入 $count 条自定义词条');
+    } catch (e) {
+      _snack('导入失败：$e');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -206,6 +250,12 @@ class _TtsLexiconPageState extends State<TtsLexiconPage> {
                 case 'export':
                   await _exportJson();
                   break;
+                case 'import_file':
+                  await _importJsonFile();
+                  break;
+                case 'export_file':
+                  await _exportJsonFile();
+                  break;
                 case 'reset':
                   await TtsLexiconStore.resetBuiltinSwitches();
                   await _reload();
@@ -215,7 +265,9 @@ class _TtsLexiconPageState extends State<TtsLexiconPage> {
             },
             entries: const [
               AppGlassMenuEntry('import', '从剪贴板导入 JSON', icon: Icons.file_download_outlined),
-              AppGlassMenuEntry('export', '导出自定义词库 JSON', icon: Icons.file_upload_outlined),
+              AppGlassMenuEntry('export', '复制词库 JSON 到剪贴板', icon: Icons.copy_rounded),
+              AppGlassMenuEntry('import_file', '从 JSON 文件导入词库', icon: Icons.folder_open_rounded),
+              AppGlassMenuEntry('export_file', '导出词库为 JSON 文件', icon: Icons.save_alt_rounded),
               AppGlassMenuEntry.divider(),
               AppGlassMenuEntry('reset', '恢复内置词库默认状态', icon: Icons.restore_rounded),
             ],

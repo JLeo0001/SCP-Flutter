@@ -1,3 +1,4 @@
+import 'advanced_filter_page.dart';
 import 'package:flutter/material.dart';
 import 'tag_detail_page.dart';
 import '../../core/theme/app_theme.dart';
@@ -34,7 +35,21 @@ class _TagCloudPageState extends State<TagCloudPage> {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     return Scaffold(
-      appBar: AppGlassAppBar(title: const Text('标签搜索')),
+      appBar: AppGlassAppBar(
+        title: const Text('标签搜索'),
+        actions: [
+          IconButton(
+            tooltip: '多标签组合筛选',
+            icon: const Icon(Icons.filter_alt_outlined),
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const AdvancedFilterPage()),
+              );
+            },
+          ),
+        ],
+      ),
       body: Center(
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(24),

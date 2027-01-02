@@ -4,7 +4,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../core/models/reading_list_model.dart';
+import '../../core/backend/backend_service.dart';
 import '../../core/services/database_helper.dart';
+import '../../core/services/epub_export_service.dart';
+import '../../core/services/tts_queue_store.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/liquid_glass.dart';
 import '../detail/batch_cache_dialog.dart';
@@ -604,6 +607,60 @@ class _ReadingListDetailPageState extends State<ReadingListDetailPage> {
     );
   }
 
+
+  Future<void> _enqueueForTts() async {
+    await TtsQueueStore.instance.enqueueAll(
+      _items
+          .map((e) => TtsQueueItem(link: e.link, title: e.title))
+          .toList(),
+    );
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('已将 ${_items.length} 篇文档加入听书连播队列')),
+      );
+    }
+  }
+
+  Future<void> _exportEpub() async {
+    if (_items.isEmpty) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('正在打包「${widget.list.name}」为 EPUB（共 ${_items.length} 章）…')),
+    );
+    final chapters = <EpubChapter>[];
+    for (final item in _items) {
+      try {
+        final cached = await DatabaseHelper.getCachedPage(item.link);
+        String html = cached?.detail ?? '';
+        if (html.isEmpty) {
+          final page = await BackendService.instance.getPage(item.link);
+          html = page.html;
+        }
+        chapters.add(EpubChapter(
+          title: item.title.isNotEmpty ? item.title : item.link,
+          rawHtml: html,
+          sourceLink: item.link,
+        ));
+      } catch (_) {}
+    }
+    if (chapters.isEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('未能获取到可导出的正文内容')),
+        );
+      }
+      return;
+    }
+    final saved = await EpubExportService.exportAndSave(
+      bookTitle: widget.list.name,
+      chapters: chapters,
+    );
+    if (mounted && saved != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('EPUB 已导出（${chapters.length} 章）')),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -611,6 +668,18 @@ class _ReadingListDetailPageState extends State<ReadingListDetailPage> {
       appBar: AppGlassAppBar(
         title: Text(widget.list.name),
         actions: [
+          if (_items.isNotEmpty)
+            IconButton(
+              tooltip: '加入听书连播队列',
+              icon: const Icon(Icons.queue_music_rounded),
+              onPressed: _enqueueForTts,
+            ),
+          if (_items.isNotEmpty)
+            IconButton(
+              tooltip: '导出为 EPUB 电子书',
+              icon: const Icon(Icons.menu_book_rounded),
+              onPressed: _exportEpub,
+            ),
           if (_items.isNotEmpty)
             IconButton(
               tooltip: '批量离线缓存',

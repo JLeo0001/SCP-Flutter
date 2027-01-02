@@ -5,6 +5,7 @@ import 'package:path_provider/path_provider.dart';
 import '../../core/backend/backend_service.dart';
 import '../../core/services/database_helper.dart';
 import '../../core/services/offline_content_db.dart';
+import '../../core/services/image_cache_service.dart';
 import '../../core/services/preference_service.dart';
 import '../../core/services/update_service.dart';
 import '../../core/services/category_map.dart' show typeNames;
@@ -34,6 +35,9 @@ class _DownloadPageState extends State<DownloadPage> {
   double _downloadProgress = 0;
   bool _isDownloading = false;
   bool _cancelDownload = false;
+  bool _imgCacheEnabled = true;
+  int _imgCacheMaxMb = 300;
+  ImageCacheStats _imgStats = const ImageCacheStats(fileCount: 0, totalBytes: 0);
 
   String get _releaseUrl =>
       'https://github.com/JLeo0001/SCP-Flutter/releases/latest/download/offline_content.db';
@@ -67,11 +71,15 @@ class _DownloadPageState extends State<DownloadPage> {
     final loaded = OfflineContentDb.isLoaded;
     final pages = OfflineContentDb.totalPages;
     final size = await OfflineContentDb.dbFileSize;
+    final imgStats = await ImageCacheService.instance.getStats();
     if (mounted) {
       setState(() {
         _offlineLoaded = loaded;
         _offlinePages = pages;
         _offlineSize = size;
+        _imgCacheEnabled = PreferenceService.getImageCacheEnabled();
+        _imgCacheMaxMb = PreferenceService.getImageCacheMaxMb();
+        _imgStats = imgStats;
       });
     }
   }
@@ -452,7 +460,99 @@ class _DownloadPageState extends State<DownloadPage> {
               ],
             ],
           ))),
+          const SizedBox(height: 16),
+          _buildImageCacheCard(Theme.of(context)),
         ],
+      ),
+    );
+  }
+
+  Widget _buildImageCacheCard(ThemeData theme) {
+    final isDark = theme.brightness == Brightness.dark;
+    return Card(
+      margin: EdgeInsets.zero,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.photo_library_outlined,
+                    size: 20, color: theme.colorScheme.primary),
+                const SizedBox(width: 8),
+                const Expanded(
+                  child: Text(
+                    '离线正文图片缓存',
+                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                  ),
+                ),
+                Switch.adaptive(
+                  value: _imgCacheEnabled,
+                  onChanged: (v) {
+                    PreferenceService.setImageCacheEnabled(v);
+                    setState(() => _imgCacheEnabled = v);
+                  },
+                ),
+              ],
+            ),
+            Text(
+              '开启后阅读或批量离线时自动缓存正文图片到本地，断网也能流畅看图。',
+              style: TextStyle(
+                fontSize: 12,
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Text(
+                  '已缓存 ${_imgStats.fileCount} 张 · ${_imgStats.formattedSize}',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w500,
+                    color: isDark ? Colors.white70 : Colors.black87,
+                  ),
+                ),
+                const Spacer(),
+                TextButton.icon(
+                  onPressed: _imgStats.fileCount == 0
+                      ? null
+                      : () async {
+                          await ImageCacheService.instance.clearCache();
+                          final st = await ImageCacheService.instance.getStats();
+                          if (mounted) {
+                            setState(() => _imgStats = st);
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(content: Text('已清理离线图片缓存')),
+                            );
+                          }
+                        },
+                  icon: const Icon(Icons.delete_outline_rounded, size: 16),
+                  label: const Text('清理缓存'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [100, 300, 500, 1024].map((mb) {
+                final sel = _imgCacheMaxMb == mb;
+                return ChoiceChip(
+                  label: Text(mb >= 1024 ? '1 GB' : '$mb MB',
+                      style: const TextStyle(fontSize: 12)),
+                  selected: sel,
+                  onSelected: (_) {
+                    PreferenceService.setImageCacheMaxMb(mb);
+                    setState(() => _imgCacheMaxMb = mb);
+                  },
+                );
+              }).toList(),
+            ),
+          ],
+        ),
       ),
     );
   }

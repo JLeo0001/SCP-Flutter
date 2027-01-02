@@ -345,6 +345,20 @@ class DatabaseHelper {
     await db.insert('likes', {'link': link, 'title': title, 'has_read': 1}, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
+
+  static Future<Set<String>> getAllReadLinks() async {
+    final db = await getDataDb();
+    final rows = await db.query(
+      'likes',
+      columns: ['link'],
+      where: 'has_read = 1',
+    );
+    return {
+      for (final r in rows)
+        if (r['link'] is String) (r['link'] as String).replaceAll(RegExp(r'^/+'), ''),
+    };
+  }
+
   static Future<int> getReadCount() async {
     final db = await getDataDb();
     final r = await db.rawQuery('SELECT COUNT(*) as c FROM likes WHERE has_read = 1');

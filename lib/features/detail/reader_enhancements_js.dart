@@ -296,11 +296,15 @@ String buildReaderEnhancementsJs() {
   }
 
   function buildAcceleratedUrl(orig) {
+    if (window.__imgProxyBase) {
+      return window.__imgProxyBase + '/img?u=' + encodeURIComponent(orig);
+    }
     return 'https://wsrv.nl/?url=' + encodeURIComponent(orig) + '&w=1280&q=82&we&output=webp';
   }
 
   function accelerateImages() {
     var imgs = document.querySelectorAll('img');
+    var hasLocalProxy = !!window.__imgProxyBase;
     for (var i = 0; i < imgs.length; i++) {
       (function(im, idx) {
         if (im.getAttribute('data-accel-done') === '1') return;
@@ -317,7 +321,8 @@ String buildReaderEnhancementsJs() {
         var abs = raw;
         if (raw.indexOf('//') === 0) abs = 'https:' + raw;
         else if (raw.indexOf('/') === 0) abs = location.origin + raw;
-        if (!shouldProxyImage(abs)) return;
+        if (abs.indexOf('http') !== 0 || abs.indexOf('127.0.0.1') >= 0 || abs.indexOf('localhost') >= 0) return;
+        if (!hasLocalProxy && !shouldProxyImage(abs)) return;
         im.setAttribute('data-orig-src', abs);
         var fallback = function() {
           if (im.getAttribute('data-fallback-used') === '1') return;
@@ -326,11 +331,93 @@ String buildReaderEnhancementsJs() {
         };
         im.addEventListener('error', fallback, { once: true });
         im.src = buildAcceleratedUrl(abs);
-        // 若代理 6 秒内未完成加载，自动回退原图链接
+        // 若代理 8 秒内未完成加载，自动回退原图链接
         setTimeout(function() {
           if (!im.complete || im.naturalWidth === 0) fallback();
-        }, 6000);
+        }, 8000);
       })(imgs[i], i);
+    }
+  }
+
+  // ── SCP 显影模式：一键透视白色隐形字 / 透明字 / 极小字 / visibility:hidden ──
+  function parseRgb(str) {
+    if (!str) return null;
+    var m = str.match(/rgba?\((\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*([\d.]+))?\)/i);
+    if (!m) return null;
+    return [parseInt(m[1], 10), parseInt(m[2], 10), parseInt(m[3], 10), m[4] !== undefined ? parseFloat(m[4]) : 1];
+  }
+
+  function colorDist(a, b) {
+    if (!a || !b) return 999;
+    var dr = a[0] - b[0], dg = a[1] - b[1], db = a[2] - b[2];
+    return Math.sqrt(dr * dr + dg * dg + db * db);
+  }
+
+  var _revealedEls = [];
+  function revealHiddenText(enabled) {
+    if (!enabled) {
+      for (var i = 0; i < _revealedEls.length; i++) {
+        var it = _revealedEls[i];
+        it.el.classList.remove('_scp-revealed');
+        if (it.origStyle === null) it.el.removeAttribute('style');
+        else it.el.setAttribute('style', it.origStyle);
+      }
+      _revealedEls = [];
+      return 0;
+    }
+    revealHiddenText(false);
+    var bodyBg = parseRgb(getComputedStyle(document.body).backgroundColor) || [255, 255, 255, 1];
+    var all = document.querySelectorAll('span, p, div, font, a, em, strong, li, td');
+    for (var j = 0; j < all.length; j++) {
+      var el = all[j];
+      if (el.closest('script, style, #toc, #_fnpop, #_lightbox, .page-rate-widget-box, .collapsible-block-folded, .collapsible-block-unfolded')) continue;
+      // 只检查直接包含有效文字的节点，避免把大容器整体标亮
+      var hasDirectText = false;
+      for (var cn = 0; cn < el.childNodes.length; cn++) {
+        if (el.childNodes[cn].nodeType === 3 && el.childNodes[cn].nodeValue.trim().length > 0) {
+          hasDirectText = true;
+          break;
+        }
+      }
+      if (!hasDirectText) continue;
+      var cs = getComputedStyle(el);
+      if (cs.display === 'none') continue;
+      var fg = parseRgb(cs.color);
+      var bg = parseRgb(cs.backgroundColor);
+      var effBg = (bg && bg[3] > 0.2) ? bg : bodyBg;
+      var op = parseFloat(cs.opacity);
+      var fs = parseFloat(cs.fontSize);
+      var isHidden = false;
+      if (cs.visibility === 'hidden') isHidden = true;
+      else if (!isNaN(op) && op < 0.15) isHidden = true;
+      else if (!isNaN(fs) && fs > 0 && fs < 3) isHidden = true;
+      else if (fg && fg[3] < 0.15) isHidden = true;
+      else if (fg && colorDist(fg, effBg) < 28) isHidden = true;
+      if (isHidden) {
+        _revealedEls.push({ el: el, origStyle: el.getAttribute('style') });
+        el.classList.add('_scp-revealed');
+        el.style.setProperty('color', '#d97706', 'important');
+        el.style.setProperty('background', 'rgba(245, 158, 11, 0.18)', 'important');
+        el.style.setProperty('opacity', '1', 'important');
+        el.style.setProperty('visibility', 'visible', 'important');
+        if (!isNaN(fs) && fs < 12) {
+          el.style.setProperty('font-size', '14px', 'important');
+        }
+        el.style.setProperty('border-bottom', '1.5px dashed #d97706', 'important');
+        el.style.setProperty('border-radius', '3px', 'important');
+        el.style.setProperty('padding', '0 3px', 'important');
+      }
+    }
+    return _revealedEls.length;
+  }
+
+  // ── 音量键平滑翻屏 ──
+  function pageScrollBy(direction) {
+    var delta = Math.round(window.innerHeight * 0.84) * (direction >= 0 ? 1 : -1);
+    try {
+      window.scrollBy({ top: delta, behavior: 'smooth' });
+    } catch (_) {
+      window.scrollBy(0, delta);
     }
   }
 
@@ -383,6 +470,8 @@ String buildReaderEnhancementsJs() {
     applyHighlights: applyHighlights,
     jumpHighlight: jumpHighlight,
     accelerateImages: accelerateImages,
+    revealHiddenText: revealHiddenText,
+    pageScrollBy: pageScrollBy,
     openNativeLightbox: openNativeLightbox
   };
 })();

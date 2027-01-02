@@ -101,6 +101,7 @@ class _ReadingSettingsPanelState extends State<ReadingSettingsPanel> {
   bool _keepScreenOn = false;
   bool _fullScreen = false;
   bool _readingRuler = false;
+  bool _volumeKeyPaging = false;
 
   // 自定义字体
   List<String> _customFontNames = [];
@@ -134,6 +135,7 @@ class _ReadingSettingsPanelState extends State<ReadingSettingsPanel> {
     _keepScreenOn = PreferenceService.getKeepScreenOn();
     _fullScreen = PreferenceService.getFullScreen();
     _readingRuler = PreferenceService.getReadingRuler();
+    _volumeKeyPaging = PreferenceService.getVolumeKeyPaging();
     _customFontNames = PreferenceService.customFontNameList;
   }
 
@@ -367,6 +369,7 @@ class _ReadingSettingsPanelState extends State<ReadingSettingsPanel> {
     PreferenceService.setShowImages(_showImages);
     PreferenceService.setHanzType(_hanzType);
     PreferenceService.setReadingRuler(_readingRuler);
+    PreferenceService.setVolumeKeyPaging(_volumeKeyPaging);
     widget.onChanged(SettingChange.visual);
   }
 
@@ -398,6 +401,7 @@ class _ReadingSettingsPanelState extends State<ReadingSettingsPanel> {
       _showImages = true;
       _hanzType = 0;
       _readingRuler = false;
+      _volumeKeyPaging = false;
       _autoScroll = false;
       _autoSpeed = 2.0;
       _keepScreenOn = false;
